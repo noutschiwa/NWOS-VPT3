@@ -120,25 +120,25 @@
     <!-- EINZIGES ROOT-ELEMENT FÜR DAS FENSTER -->
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="Auto"/>
-            <ColumnDefinition Width="Auto"/>
-            <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="Auto"/>
-            <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="Auto"/>
-            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition x:Name="Zone1Column" Width="Auto"/>
+            <ColumnDefinition x:Name="Zone2Column" Width="Auto"/>
+            <ColumnDefinition x:Name="AppHubLeftColumn" Width="*"/>
+            <ColumnDefinition x:Name="MasterColumn" Width="Auto"/>
+            <ColumnDefinition x:Name="AppHubRightColumn" Width="*"/>
+            <ColumnDefinition x:Name="Zone4Column" Width="Auto"/>
+            <ColumnDefinition x:Name="Zone5Column" Width="Auto"/>
         </Grid.ColumnDefinitions>
 
         <!-- ZONE 1: Widgets & Alya -->
-        <StackPanel Grid.Column="0" Orientation="Horizontal" Margin="8,0" VerticalAlignment="Center">
+        <StackPanel x:Name="Zone1Panel" Grid.Column="0" Orientation="Horizontal" Margin="8,0" VerticalAlignment="Center">
             <btn:AlyaButton x:Name="AlyaAssistantButton" />
             <ItemsControl x:Name="WidgetsItemsControl" ItemsSource="{Binding Zone1ViewModel.Widgets}" Visibility="Collapsed"/>
             <ComboBox x:Name="WidgetTypeComboBox" Width="0" Height="0" Visibility="Collapsed"/>
         </StackPanel>
 
         <!-- ZONE 2: Navigation, WS1 & Alice-Suche -->
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="4,0" VerticalAlignment="Center">
-            <btn:WorkspaceFlyout Margin="2,0"/>
+        <StackPanel x:Name="Zone2Panel" Grid.Column="1" Orientation="Horizontal" Margin="4,0" VerticalAlignment="Center">
+            <btn:WorkspaceFlyout x:Name="WorkspaceFlyoutButton" Margin="2,0"/>
 
             <Grid Margin="6,0,0,0">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -328,7 +328,7 @@
         </StackPanel>
 
         <!-- ZONE 3: App-Hub, auf beide Seiten des mittigen App-Buttons verteilt -->
-        <Grid Grid.Column="2" VerticalAlignment="Center" Background="Transparent" AllowDrop="True" Drop="AppHub_Drop">
+        <Grid x:Name="AppHubLeftPanel" Grid.Column="2" VerticalAlignment="Center" Background="Transparent" AllowDrop="True" Drop="AppHub_Drop">
             <ItemsControl x:Name="AppHubLeftItemsControl" VerticalAlignment="Center" HorizontalAlignment="Right">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
@@ -432,7 +432,7 @@
             <btn:MasterFlyout x:Name="CenterMasterFlyout" />
         </Grid>
 
-        <Grid Grid.Column="4" VerticalAlignment="Center" Background="Transparent" AllowDrop="True" Drop="AppHub_Drop">
+        <Grid x:Name="AppHubRightPanel" Grid.Column="4" VerticalAlignment="Center" Background="Transparent" AllowDrop="True" Drop="AppHub_Drop">
             <ItemsControl x:Name="AppHubRightItemsControl" VerticalAlignment="Center" HorizontalAlignment="Left">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
@@ -519,13 +519,13 @@
         </Grid>
 
         <!-- ZONE 4: Audio & System Monitor -->
-        <StackPanel Grid.Column="5" Orientation="Horizontal" Margin="12,0" VerticalAlignment="Center">
+        <StackPanel x:Name="Zone4Panel" Grid.Column="5" Orientation="Horizontal" Margin="12,0" VerticalAlignment="Center">
             <btn:AudioFlyout Margin="2,0"/>
-            <Button Content="📊 Monitor" Click="MonitorButton_Click" Style="{StaticResource TaskbarButtonStyle}"/>
+            <Button x:Name="MonitorButton" Content="📊 Monitor" Click="MonitorButton_Click" Style="{StaticResource TaskbarButtonStyle}"/>
         </StackPanel>
 
         <!-- ZONE 5: Benachrichtigungs-Feed & Systemuhr mit Kalender-Flyout -->
-        <StackPanel Grid.Column="6" Orientation="Horizontal" HorizontalAlignment="Right" Margin="8,0,12,0" VerticalAlignment="Center">
+        <StackPanel x:Name="Zone5Panel" Grid.Column="6" Orientation="Horizontal" HorizontalAlignment="Right" Margin="8,0,12,0" VerticalAlignment="Center">
             <btn:InfoFlyout Margin="2,0"/>
 
             <Grid Margin="10,0,0,0">

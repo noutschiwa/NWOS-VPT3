@@ -2,6 +2,12 @@
 
 NWOS ist eine modulare Desktop-Shell und Systemumgebung für Windows. Die Oberfläche basiert auf .NET 8 und WPF; Cardinal stellt die Hintergrunddienste und die IPC-Kommunikation zwischen den Modulen bereit.
 
+## Geräteprofile
+
+Beim Start erkennt NWOS automatisch ein Profil anhand von Touch-Unterstützung, Tablet-Modus, Bildschirmbreite und verfügbarer Batterie. PC und Laptop erhalten die vollständige Taskleiste, Tablets eine kompaktere Ansicht und schmale Touch-Bildschirme eine Handy-Ansicht. Das Profil wird im Fenstertitel angezeigt. Die Erkennung und Profilregeln liegen im Ordner `Divice-changer`.
+
+Die aktuelle NWOS-Oberfläche ist eine Windows-WPF-Anwendung. Die Handy-Ansicht passt die Oberfläche auf schmale Windows-Displays an; sie ermöglicht **noch keinen Start auf Android oder iOS**. Dafür wäre zusätzlich eine mobile NWOS-App erforderlich.
+
 ## 1. Tutorial: installieren, bedienen und zu Windows zurückkehren
 
 ### Installation (empfohlener Weg)

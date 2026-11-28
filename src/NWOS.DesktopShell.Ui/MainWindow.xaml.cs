@@ -16,6 +16,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using NWOS.Contracts;
+using NWOS.DeviceChanger;
 using NWOS.DesktopShell.Ui.Button;
 using NWOS.DesktopShell.Ui.ViewModels;
 
@@ -119,7 +120,6 @@ namespace NWOS.DesktopShell.Ui
     {
         private const string DesktopShellId = "nwos.desktopshell";
         private const string WidgetsId = "nwos.widgets";
-        private const double TaskbarHeight = 45;
         private const double TaskbarRevealHeight = 3;
         private const double EdgeActivationDistance = 8;
         private static readonly TimeSpan TaskbarHideDelay = TimeSpan.FromMilliseconds(350);
@@ -209,6 +209,7 @@ namespace NWOS.DesktopShell.Ui
         private const int SW_RESTORE = 9;
 
         private readonly CardinalClient _cardinal;
+        private readonly DeviceProfile _deviceProfile;
         private readonly ObservableCollection<IconViewModel> _icons = new();
         private readonly ObservableCollection<BoxViewModel> _boxes = new();
         private readonly ObservableCollection<WidgetViewModel> _widgets = new();
@@ -251,18 +252,17 @@ namespace NWOS.DesktopShell.Ui
             InitializeComponent();
             _keyboardHookCallback = KeyboardHookCallback;
             _cardinal = cardinal;
+            _deviceProfile = DeviceProfileDetector.Detect(SystemParameters.PrimaryScreenWidth);
+            Title = $"NWOS System Shell - {_deviceProfile.DisplayName}";
+            ApplyDeviceProfile();
             AlyaAssistantButton.Configure(_cardinal);
 
-            // Bildschirmposition und Größe setzen (am unteren Bildschirmrand andocken)
-            Width = SystemParameters.PrimaryScreenWidth;
-            Height = TaskbarHeight;
-            Left = 0;
-            Top = SystemParameters.PrimaryScreenHeight - Height;
             WindowStartupLocation = WindowStartupLocation.Manual;
             _taskbarPointerTimer.Tick += (_, _) => UpdateTaskbarVisibility();
             _pinnedShortcutsTimer.Tick += (_, _) => ImportWindowsPinnedShortcuts();
             Loaded += (_, _) =>
             {
+                ApplyDeviceProfile();
                 RegisterPopupTracking(this, new HashSet<DependencyObject>());
                 _keyboardHook = SetWindowsHookEx(WhKeyboardLl, _keyboardHookCallback, IntPtr.Zero, 0);
                 if (_keyboardHook == IntPtr.Zero)
@@ -311,6 +311,36 @@ namespace NWOS.DesktopShell.Ui
             };
 
             Loaded += async (_, _) => await InitializeAsync();
+        }
+
+        private void ApplyDeviceProfile()
+        {
+            Height = _deviceProfile.TaskbarHeight;
+            Top = SystemParameters.PrimaryScreenHeight - Height;
+            Width = SystemParameters.PrimaryScreenWidth;
+            Left = 0;
+
+            var isPhone = _deviceProfile.FormFactor == DeviceFormFactor.Phone;
+            var isCompact = _deviceProfile.IsCompact;
+            Zone1Panel.Visibility = isPhone ? Visibility.Collapsed : Visibility.Visible;
+            Zone2Panel.Visibility = Visibility.Visible;
+            AppHubLeftPanel.Visibility = isCompact ? Visibility.Collapsed : Visibility.Visible;
+            AppHubRightPanel.Visibility = isCompact ? Visibility.Collapsed : Visibility.Visible;
+            Zone4Panel.Visibility = Visibility.Visible;
+            Zone5Panel.Visibility = Visibility.Visible;
+            MonitorButton.Visibility = isCompact ? Visibility.Collapsed : Visibility.Visible;
+            if (isPhone)
+            {
+                SearchBox.Width = 100;
+                AliceSearchButton.Visibility = Visibility.Collapsed;
+                WorkspaceFlyoutButton.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                SearchBox.Width = 150;
+                AliceSearchButton.Visibility = Visibility.Visible;
+                WorkspaceFlyoutButton.Visibility = Visibility.Visible;
+            }
         }
 
         private IntPtr KeyboardHookCallback(int code, IntPtr wParam, IntPtr lParam)

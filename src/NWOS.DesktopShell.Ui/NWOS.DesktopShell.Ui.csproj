@@ -16,6 +16,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\Divice-changer\*.cs" Link="DeviceChanger\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Resource Include="..\..\CGUI\Bilder-NWOS\Master button\Button Logo.jpeg"
               Link="Assets\MasterButton\Button Logo.jpeg" />
     <Resource Include="..\..\CGUI\Bilder-NWOS\Master button\Flyout-Festung.jpeg"
