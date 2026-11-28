@@ -1,0 +1,147 @@
+import asyncio
+import hashlib
+import hmac
+import logging
+import secrets
+import unittest
+
+from nwos_portable import (
+    CardinalIpcClient,
+    CardinalIpcServer,
+    EXTERNAL_CALLER_IDENTITY,
+    ModuleMessage,
+    ModuleMessageOutcome,
+    ModuleRegistry,
+    PermissionScope,
+    TaskRouter,
+    external_caller_scopes,
+)
+
+
+class CardinalIpcTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        self.registry = ModuleRegistry()
+        self.registry.grant_external_scope(
+            EXTERNAL_CALLER_IDENTITY,
+            external_caller_scopes(api_key_configured=False),
+        )
+        self.received_source: str | None = None
+
+        async def handler(message: ModuleMessage) -> ModuleMessage:
+            self.received_source = message.source_module_id
+            return ModuleMessage.create(
+                message.target_module_id,
+                message.source_module_id,
+                "test.response",
+                '{"ok":true}',
+            )
+
+        self.registry.register("test.echo", handler)
+        logger = logging.getLogger(f"{__name__}.silent")
+        logger.addHandler(logging.NullHandler())
+        logger.propagate = False
+        self.auth_secret = secrets.token_bytes(32)
+        self.server = CardinalIpcServer(
+            TaskRouter(self.registry, logger),
+            self.auth_secret,
+            logger,
+            auth_timeout=0.05,
+        )
+        await self.server.start(port=0)
+        host, port = self.server.address
+        self.client = CardinalIpcClient(
+            host,
+            port,
+            self.auth_secret,
+            connect_timeout=1,
+            request_timeout=1,
+        )
+
+    async def asyncTearDown(self) -> None:
+        await self.server.close()
+
+    async def test_client_server_round_trip_uses_existing_json_contract(self) -> None:
+        request = ModuleMessage.create(
+            "forged.privileged.module",
+            "test.echo",
+            "test.echo",
+            '{"message":"hello"}',
+        )
+
+        result = await self.client.send(request)
+
+        self.assertEqual(ModuleMessageOutcome.DELIVERED, result.outcome)
+        self.assertEqual(EXTERNAL_CALLER_IDENTITY, self.received_source)
+        self.assertEqual("test.response", result.response.message_type)
+
+    async def test_external_scopes_do_not_include_privileged_operations(self) -> None:
+        self.registry.grant_external_scope(EXTERNAL_CALLER_IDENTITY, PermissionScope.NONE)
+        request = ModuleMessage.create(
+            "untrusted",
+            "test.echo",
+            "alice.systemCheck",
+            "{}",
+        )
+
+        result = await self.client.send(request)
+
+        self.assertEqual(ModuleMessageOutcome.DENIED, result.outcome)
+        self.assertIn("FILE_SYSTEM_READ", result.reason)
+
+    async def test_api_key_only_adds_network_scope(self) -> None:
+        without_key = external_caller_scopes(api_key_configured=False)
+        with_key = external_caller_scopes(api_key_configured=True)
+
+        self.assertFalse(without_key & PermissionScope.NETWORK_GENERAL)
+        self.assertTrue(with_key & PermissionScope.NETWORK_GENERAL)
+        self.assertFalse(with_key & PermissionScope.PROCESS_CONTROL)
+        self.assertFalse(with_key & PermissionScope.SYSTEM_CHANGE)
+
+    async def test_server_rejects_non_loopback_bind(self) -> None:
+        with self.assertRaises(ValueError):
+            await self.server.start(host="0.0.0.0", port=0)
+
+    async def test_server_rejects_client_with_wrong_secret(self) -> None:
+        host, port = self.server.address
+        client = CardinalIpcClient(
+            host,
+            port,
+            secrets.token_bytes(32),
+            connect_timeout=1,
+            request_timeout=1,
+        )
+
+        result = await client.send(
+            ModuleMessage.create("untrusted", "test.echo", "test.echo", "{}")
+        )
+
+        self.assertEqual(ModuleMessageOutcome.MODULE_FAILURE, result.outcome)
+
+    async def test_rejects_weak_authentication_secret(self) -> None:
+        with self.assertRaises(ValueError):
+            CardinalIpcClient("127.0.0.1", 47631, b"weak")
+
+    async def test_invalid_frame_is_closed_without_a_success_response(self) -> None:
+        host, port = self.server.address
+        reader, writer = await asyncio.open_connection(host, port)
+        challenge = await asyncio.wait_for(reader.readexactly(32), timeout=1)
+        writer.write(hmac.new(self.auth_secret, challenge, hashlib.sha256).digest())
+        writer.write((-1).to_bytes(4, "little", signed=True))
+        await writer.drain()
+
+        self.assertEqual(b"", await asyncio.wait_for(reader.read(), timeout=1))
+        writer.close()
+        await writer.wait_closed()
+
+    async def test_idle_unauthenticated_client_is_closed(self) -> None:
+        host, port = self.server.address
+        reader, writer = await asyncio.open_connection(host, port)
+        await asyncio.wait_for(reader.readexactly(32), timeout=1)
+
+        self.assertEqual(b"", await asyncio.wait_for(reader.read(), timeout=1))
+        writer.close()
+        await writer.wait_closed()
+
+
+if __name__ == "__main__":
+    unittest.main()

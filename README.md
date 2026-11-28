@@ -1,6 +1,18 @@
 # NWOS (Next-Gen Windows Operating Shell)
 
-NWOS ist eine modulare Desktop-Shell und Systemumgebung für Windows. Die Oberfläche basiert auf .NET 8 und WPF; Cardinal stellt die Hintergrunddienste und die IPC-Kommunikation zwischen den Modulen bereit.
+NWOS wird schrittweise von .NET auf Java/Python umgestellt. Der Standardinstaller
+`NWOS-Setup.bat` installiert jetzt den **.NET-freien Python-Kern**. Er enthält
+Cardinal-IPC, den migrierten lesenden Alice-Systemcheck, ein Statusmodul und
+eine lokale, responsive Browseroberfläche für PC, Laptop, Tablet und Handy.
+Dafür ist Python 3.10+ erforderlich, aber weder .NET noch ein .NET SDK.
+
+Die bestehende vollständige Desktop-Shell ist weiterhin eine separate,
+unmigrierte .NET-8/WPF-Legacy-Anwendung. Ihre Funktionsbeschreibung und der
+optionale Legacy-Installationsweg folgen weiter unten; sie sind nicht Teil der
+neuen Portable-Installation. Das langfristige Ziel eines eigenständigen
+Betriebssystems ist damit noch nicht erreicht.
+Die Browseroberfläche ist für schmale Touch-Bildschirme optimiert, stellt aber
+noch keine installierbare Android- oder iOS-App bereit.
 
 ## Geräteprofile
 
@@ -8,12 +20,34 @@ Beim Start erkennt NWOS automatisch ein Profil anhand von Touch-Unterstützung, 
 
 Die aktuelle NWOS-Oberfläche ist eine Windows-WPF-Anwendung. Die Handy-Ansicht passt die Oberfläche auf schmale Windows-Displays an; sie ermöglicht **noch keinen Start auf Android oder iOS**. Dafür wäre zusätzlich eine mobile NWOS-App erforderlich.
 
-## 1. Tutorial: installieren, bedienen und zu Windows zurückkehren
+## 1. Installation des .NET-freien NWOS-Kerns
 
-### Installation (empfohlener Weg)
+1. Python 3.10 oder neuer installieren.
+2. `NWOS-Setup.bat` starten. Die Installation benötigt keine Administratorrechte und kein .NET; der Python-Kern wird danach direkt gestartet.
+3. Optional aktiviert `NWOS-Setup.bat --autostart` zusätzlich den Start bei der nächsten Windows-Anmeldung.
+4. Den Dienststatus und den Alice-Systemcheck kann ein kompatibler Client über die authentifizierte Loopback-IPC abfragen. `NWOS_ALICE_WATCHED_DIRECTORY` begrenzt das Verzeichnis, das Alice prüft.
+5. `NWOS-Setup.bat --uninstall` entfernt die markierte Portable-Installation; Audit- und Authentifizierungsdaten unter `%LOCALAPPDATA%\NWOS` bleiben erhalten.
+
+Die Installation liegt standardmäßig unter `%LOCALAPPDATA%\Programs\NWOS-Portable`. Protokolle liegen unter `%LOCALAPPDATA%\NWOS\nwos-portable.log`. Der portable Kern öffnet die lokale Browseroberfläche auf `http://127.0.0.1:47632/`; sie zeigt den Dienststatus, Alices lesenden Systemcheck, Ereignisse und die Quarantäneübersicht. Der versteckte Autostart öffnet keinen Browser. Die aktuelle Portable-Version zeigt noch keine Taskleiste und ersetzt nicht den Windows-Desktop.
+Alice kann eine von dir ausdrücklich ausgewählte Datei innerhalb des
+konfigurierten Überwachungsverzeichnisses nach zusätzlicher Bestätigung
+reversibel isolieren oder wiederherstellen. Scans verschieben niemals selbst
+Dateien; beim Wiederherstellen werden vorhandene Dateien nicht überschrieben.
+
+## 2. Legacy: vollständige .NET/WPF-Desktop-Shell
+
+Die bisherige vollständige WPF-Anwendung kann vorläufig weiterhin separat mit
+`Install-NWOS.ps1` installiert werden; dieser Legacy-Weg benötigt das .NET 8
+SDK. Die folgenden Beschreibungen der Taskleiste, Windows-Shell-Integration
+und KI-Module beziehen sich auf diese Legacy-Anwendung, nicht auf den neuen
+.NET-freien Python-Kern.
+
+## 3. Legacy-Tutorial: vollständige Desktop-Shell installieren
+
+### Installation (Legacy-Weg; benötigt .NET)
 
 1. Das **vollständige NWOS-Projekt** aus dem Repository in einen lokalen Ordner entpacken. `NWOS-Setup.bat` und `Install-NWOS.ps1` müssen neben `NWOS.sln` liegen.
-2. `NWOS-Setup.bat` starten. Das Skript benötigt Windows und das .NET 8 SDK oder neuer. Falls das SDK fehlt, bietet der Installer die Installation über `winget` an.
+2. `Install-NWOS.ps1` explizit starten. Der Legacy-Installer benötigt Windows und das .NET 8 SDK oder neuer. Falls das SDK fehlt, bietet der Installer die Installation über `winget` an.
 3. Die Fragen im Installer beantworten. Standardmäßig werden NWOS für den aktuellen Benutzer nach `%LOCALAPPDATA%\Programs\NWOS` installiert, der Cardinal-Kern bei der Anmeldung gestartet und NWOS anschließend gestartet. Administratorrechte sind für die normale Installation nicht erforderlich.
 4. NWOS später über die Desktop-Verknüpfung **NWOS** oder über das Startmenü starten. Die installierte Startdatei lautet `%LOCALAPPDATA%\Programs\NWOS\Start-NWOS.bat`.
 
@@ -57,7 +91,7 @@ Die Taskleiste fährt ein, wenn der Mauszeiger sie verlässt, und erscheint wied
 
 Für die KI-Chats von Alya, Alice, Marc und Cardinal `OPENAI_API_KEY` als Benutzer- oder Systemumgebungsvariable setzen und NWOS neu starten; alle verwenden denselben konfigurierten Schlüssel. Optional kann `OPENAI_MODEL` gesetzt werden; Standard ist `gpt-4o-mini`. Den API-Key nicht in Quellcode, Konfigurationsdateien oder Commits speichern. Chatnachrichten werden zur Verarbeitung an die OpenAI-API gesendet; abhängig vom OpenAI-Konto können Kosten entstehen. Cardinal sendet zur Codeaufgabe ausgewählte NWOS-Dateiausschnitte und die Aufgabenbeschreibung an die API. Alices Systemcheck läuft lokal und überträgt seinen Bericht nicht an den KI-Anbieter. Ohne API-Key bleiben lokale Alice-Funktionen wie Ereignisse und Sicherheits-Scan verfügbar.
 
-## 2. Aktueller Funktionsumfang
+## 4. Legacy-Funktionsumfang
 
 ### Desktop-Shell und Taskleiste
 
@@ -77,7 +111,7 @@ Für die KI-Chats von Alya, Alice, Marc und Cardinal `OPENAI_API_KEY` als Benutz
 - **Marc:** Lokale NWOS-Funktionen sowie separater OpenAI-Chat; Chatnachrichten führen keine Datei-, Prozess- oder Systemeinstellungen-Aktionen aus.
 - **Widgets und System Center:** Weitere Modul- und Systemfunktionen, abhängig von der jeweiligen Konfiguration.
 
-## 3. Entwicklung und manueller Start
+## 5. Legacy-Entwicklung und manueller Start
 
 ### Voraussetzungen
 
