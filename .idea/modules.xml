@@ -2,7 +2,7 @@
 <project version="4">
   <component name="ProjectModuleManager">
     <modules>
-      <module fileurl="file://$PROJECT_DIR$/.idea/nwos.iml" filepath="$PROJECT_DIR$/.idea/nwos.iml" />
+      <module fileurl="file://$PROJECT_DIR$/NWOS.iml" filepath="$PROJECT_DIR$/NWOS.iml" />
     </modules>
   </component>
 </project>
