@@ -5,7 +5,7 @@ import ipaddress
 import json
 import logging
 import re
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlsplit
 
 from .alice import AliceSystemCheck
@@ -87,10 +87,12 @@ class CardinalWebUi:
         alice: AliceSystemCheck,
         host_status: dict[str, Any],
         logger: logging.Logger | None = None,
+        on_shutdown: Callable[[], None] | None = None,
     ) -> None:
         self._alice = alice
         self._host_status = host_status
         self._logger = logger or logging.getLogger(__name__)
+        self._on_shutdown = on_shutdown
         self._server: asyncio.AbstractServer | None = None
 
     async def start(self, host: str = DEFAULT_UI_HOST, port: int = DEFAULT_UI_PORT) -> None:
@@ -178,7 +180,11 @@ class CardinalWebUi:
 
             route = urlsplit(target)
             if method == "POST":
-                if route.path not in {"/api/alice/quarantine", "/api/alice/restore"}:
+                if route.path not in {
+                    "/api/alice/quarantine",
+                    "/api/alice/restore",
+                    "/api/shutdown",
+                }:
                     await self._respond(
                         writer,
                         405,
@@ -216,7 +222,7 @@ class CardinalWebUi:
                         return
                     quarantine_id = await asyncio.to_thread(self._alice.quarantine_file, file_path)
                     await self._respond_json(writer, 200, {"quarantineId": quarantine_id})
-                else:
+                elif route.path == "/api/alice/restore":
                     quarantine_id = payload.get("quarantineId")
                     if not isinstance(quarantine_id, str):
                         await self._respond_json(writer, 400, {"error": "quarantineId is required"})
@@ -227,6 +233,12 @@ class CardinalWebUi:
                         200,
                         {"restored": True, "quarantineId": quarantine_id},
                     )
+                else:
+                    if self._on_shutdown is None:
+                        await self._respond_json(writer, 503, {"error": "Service shutdown is unavailable"})
+                        return
+                    await self._respond_json(writer, 200, {"stopping": True})
+                    self._on_shutdown()
                 return
             if route.path == "/":
                 await self._respond(writer, 200, "text/html; charset=utf-8", _HTML.encode("utf-8"))
@@ -257,7 +269,9 @@ class CardinalWebUi:
             await self._respond_json(writer, 409, {"error": str(exc)})
         except PermissionError as exc:
             await self._respond_json(writer, 403, {"error": str(exc)})
-        except (asyncio.IncompleteReadError, TimeoutError, UnicodeDecodeError, ValueError):
+        except ValueError as exc:
+            await self._respond_json(writer, 400, {"error": str(exc)})
+        except (asyncio.IncompleteReadError, TimeoutError, UnicodeDecodeError):
             self._logger.debug("Malformed or incomplete local web UI request.", exc_info=True)
             await self._respond(writer, 400, "text/plain; charset=utf-8", b"Bad request")
         except Exception:
@@ -316,6 +330,7 @@ class CardinalWebUi:
             409: "Conflict",
             413: "Payload Too Large",
             415: "Unsupported Media Type",
+            503: "Service Unavailable",
             431: "Request Header Fields Too Large",
             500: "Internal Server Error",
         }

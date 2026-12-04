@@ -39,10 +39,10 @@ class QuarantineService:
 
     def quarantine(self, file_path: str | os.PathLike[str]) -> str:
         source = Path(file_path).expanduser()
+        self._require_watched_path(source)
         if source.is_symlink() or not source.is_file():
             raise FileNotFoundError(f"File is missing or is a symbolic link: {source}")
         source = source.resolve()
-        self._require_watched_path(source)
 
         with self._lock:
             if source.is_symlink() or not source.is_file():

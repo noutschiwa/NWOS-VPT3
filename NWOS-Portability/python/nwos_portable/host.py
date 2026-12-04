@@ -71,7 +71,13 @@ def create_host(
         external_caller_scopes(api_key_configured=False) | PermissionScope.FILE_SYSTEM_READ,
     )
     server = CardinalIpcServer(TaskRouter(registry, logger), auth_secret, logger)
-    server.web_ui = CardinalWebUi(alice, capture_status(), logger)
+    server.shutdown_event = asyncio.Event()
+    server.web_ui = CardinalWebUi(
+        alice,
+        capture_status(),
+        logger,
+        on_shutdown=server.shutdown_event.set,
+    )
     return server
 
 
@@ -92,7 +98,12 @@ async def run_host() -> None:
     server = create_host(
         logger=logger,
     )
+    install_directory = os.environ.get("NWOS_PORTABLE_INSTALL_DIR")
+    pid_file = Path(install_directory) / ".nwos-portable.pid" if install_directory else None
+    process_id = os.getpid()
     try:
+        if pid_file is not None:
+            pid_file.write_text(str(process_id), encoding="ascii")
         await server.start()
         await server.web_ui.start()
         host, port = server.address
@@ -113,10 +124,16 @@ async def run_host() -> None:
                     ui_url,
                     exc_info=True,
                 )
-        await asyncio.Event().wait()
+        await server.shutdown_event.wait()
     finally:
         await server.web_ui.close()
         await server.close()
+        if pid_file is not None:
+            try:
+                if pid_file.read_text(encoding="ascii").strip() == str(process_id):
+                    pid_file.unlink()
+            except FileNotFoundError:
+                pass
 
 
 def main() -> None:

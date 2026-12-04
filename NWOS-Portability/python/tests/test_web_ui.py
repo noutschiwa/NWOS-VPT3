@@ -168,6 +168,19 @@ class PortableWebUiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(403, status)
         self.assertTrue(source.exists())
 
+    async def test_shutdown_endpoint_requires_same_origin(self) -> None:
+        _, port = self.host.web_ui.address
+        origin = f"http://127.0.0.1:{port}"
+
+        status, _ = await self.post("/api/shutdown", {}, "http://attacker.example")
+        self.assertEqual(403, status)
+        self.assertFalse(self.host.shutdown_event.is_set())
+
+        status, body = await self.post("/api/shutdown", {}, origin)
+        self.assertEqual(200, status)
+        self.assertTrue(json.loads(body)["stopping"])
+        self.assertTrue(self.host.shutdown_event.is_set())
+
     async def test_rejects_invalid_event_limits_and_non_loopback_bind(self) -> None:
         _, port = self.host.web_ui.address
         status, _, _ = await self.request(

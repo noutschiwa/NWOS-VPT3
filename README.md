@@ -1,46 +1,61 @@
 # NWOS (Next-Gen Windows Operating Shell)
 
-NWOS wird schrittweise von .NET auf Java/Python umgestellt. Der Standardinstaller
-`NWOS-Setup.bat` installiert jetzt den **.NET-freien Python-Kern**. Er enthält
-Cardinal-IPC, den migrierten lesenden Alice-Systemcheck, ein Statusmodul und
-eine lokale, responsive Browseroberfläche für PC, Laptop, Tablet und Handy.
-Dafür ist Python 3.10+ erforderlich, aber weder .NET noch ein .NET SDK.
+`NWOS-Setup.bat` startet den gebündelten PC-Installer. Dieser installiert und
+öffnet die vollständige NWOS-Windows-Oberfläche mit Taskleiste, App-Hub und
+Systemmenüs. Setup startet nicht die separate einfache Portable-Demo-App. Die
+WPF-Oberfläche und Cardinal werden mit ihrem Windows-Laufzeitpaket ausgeliefert;
+auf dem Ziel-PC muss .NET deshalb nicht separat installiert sein. Der
+Installer-Build benötigt weiterhin das .NET SDK. Die vollständige Umstellung
+der Desktop-Oberfläche auf Java/Python ist noch nicht abgeschlossen.
 
-Die bestehende vollständige Desktop-Shell ist weiterhin eine separate,
-unmigrierte .NET-8/WPF-Legacy-Anwendung. Ihre Funktionsbeschreibung und der
-optionale Legacy-Installationsweg folgen weiter unten; sie sind nicht Teil der
-neuen Portable-Installation. Das langfristige Ziel eines eigenständigen
-Betriebssystems ist damit noch nicht erreicht.
-Die Browseroberfläche ist für schmale Touch-Bildschirme optimiert, stellt aber
-noch keine installierbare Android- oder iOS-App bereit.
+Der portable Python/Cardinal-Kern stellt zusätzlich eine responsive lokale
+Browseroberfläche für PC, Laptop, Tablet und Handy bereit. Er kann bei Bedarf
+mit `Setup.exe --portable` separat installiert werden. Das langfristige Ziel
+eines eigenständigen NWOS-Betriebssystems ist noch nicht erreicht.
+Das Android-Paket enthält ebenfalls den portablen Python/Cardinal-Kern und
+öffnet seine lokale Browseroberfläche in einer nativen Android-App. Es benötigt
+Android 7.0+ (API 24+) und unterstützt arm64-Geräte sowie x86_64-Emulatoren.
+Eine iOS-App und der vollständige Windows-Desktop sind nicht enthalten.
 
 ## Geräteprofile
 
 Beim Start erkennt NWOS automatisch ein Profil anhand von Touch-Unterstützung, Tablet-Modus, Bildschirmbreite und verfügbarer Batterie. PC und Laptop erhalten die vollständige Taskleiste, Tablets eine kompaktere Ansicht und schmale Touch-Bildschirme eine Handy-Ansicht. Das Profil wird im Fenstertitel angezeigt. Die Erkennung und Profilregeln liegen im Ordner `Divice-changer`.
 
-Die aktuelle NWOS-Oberfläche ist eine Windows-WPF-Anwendung. Die Handy-Ansicht passt die Oberfläche auf schmale Windows-Displays an; sie ermöglicht **noch keinen Start auf Android oder iOS**. Dafür wäre zusätzlich eine mobile NWOS-App erforderlich.
+Die bestehende vollständige NWOS-Desktop-Shell bleibt eine Windows-WPF-Anwendung.
+Ihre Geräteprofile betreffen nur diese Windows-Oberfläche; Android wird von der
+separaten mobilen NWOS-App unterstützt, iOS derzeit nicht.
 
-## 1. Installation des .NET-freien NWOS-Kerns
+## 1. Installation der vollständigen PC-Oberfläche
 
-1. Python 3.10 oder neuer installieren.
-2. `NWOS-Setup.bat` starten. Die Installation benötigt keine Administratorrechte und kein .NET; der Python-Kern wird danach direkt gestartet.
-3. Optional aktiviert `NWOS-Setup.bat --autostart` zusätzlich den Start bei der nächsten Windows-Anmeldung.
-4. Den Dienststatus und den Alice-Systemcheck kann ein kompatibler Client über die authentifizierte Loopback-IPC abfragen. `NWOS_ALICE_WATCHED_DIRECTORY` begrenzt das Verzeichnis, das Alice prüft.
-5. `NWOS-Setup.bat --uninstall` entfernt die markierte Portable-Installation; Audit- und Authentifizierungsdaten unter `%LOCALAPPDATA%\NWOS` bleiben erhalten.
+1. `NWOS-Setup.bat` starten. Setup installiert Cardinal und die vollständige WPF-Taskleiste nach `%LOCALAPPDATA%\Programs\NWOS` und öffnet NWOS. Eine bestehende NWOS-Installation mit den Ordnern `Cardinal` und `Ui` wird als Upgrade erkannt; andere, nicht zuordenbare Ordner werden weiterhin geschützt. Administratorrechte und eine separate .NET-Installation sind nicht erforderlich.
+2. `Setup.exe --uninstall` entfernt die markierte vollständige Installation. Benutzerdaten unter `%LOCALAPPDATA%\NWOS` bleiben erhalten.
+3. Für den separaten Python-Kern `Setup.exe --portable` verwenden. Dieser bietet die lokale Browseroberfläche und Alice-Systemchecks, aber nicht die vollständige Taskleiste.
 
-Die Installation liegt standardmäßig unter `%LOCALAPPDATA%\Programs\NWOS-Portable`. Protokolle liegen unter `%LOCALAPPDATA%\NWOS\nwos-portable.log`. Der portable Kern öffnet die lokale Browseroberfläche auf `http://127.0.0.1:47632/`; sie zeigt den Dienststatus, Alices lesenden Systemcheck, Ereignisse und die Quarantäneübersicht. Der versteckte Autostart öffnet keinen Browser. Die aktuelle Portable-Version zeigt noch keine Taskleiste und ersetzt nicht den Windows-Desktop.
+Die WPF-PC-Version startet Cardinal und die NWOS-Taskleiste als eigenständige Windows-Anwendungen. Der optionale Portable-Kern liegt separat unter `%LOCALAPPDATA%\Programs\NWOS-Portable`; seine Protokolle befinden sich unter `%LOCALAPPDATA%\NWOS\nwos-portable.log`. Seine kompakte Desktop-Oberfläche ist nicht die vollständige Taskleiste.
 Alice kann eine von dir ausdrücklich ausgewählte Datei innerhalb des
 konfigurierten Überwachungsverzeichnisses nach zusätzlicher Bestätigung
 reversibel isolieren oder wiederherstellen. Scans verschieben niemals selbst
 Dateien; beim Wiederherstellen werden vorhandene Dateien nicht überschrieben.
+Das native Android-Paket wird aus `NWOS-Portability\android` mit
+`Build-Mobile.ps1` gebaut und als `setup.apk` im Projektstamm abgelegt. Es ist
+debug-signiert und für Entwicklung/Tests gedacht; vor einer öffentlichen
+Verteilung muss ein eigener Release-Schlüssel konfiguriert werden. Zum Bauen
+sind JDK 17+, Python 3.13 und Android SDK 35/build-tools 35.0.0 erforderlich;
+der Gradle-8.13-Wrapper ist enthalten. Das Paket
+enthält den portablen Python/Cardinal-Kern und seine lokale Browseroberfläche;
+derzeit nicht enthalten sind der vollständige Windows-Desktop, Windows-
+Integration und eine iOS-App.
+`NWOS-Portability\python\Build-Setup.ps1` erstellt `Setup.exe` mit der
+vollständigen WPF-PC-Oberfläche und deren gebündelter Windows-Laufzeit sowie
+`NWOS-Portable-Desktop.exe` als optionalen Python-Client. Für den Build werden
+das .NET SDK und Python 3.10+ mit PyInstaller benötigt.
 
-## 2. Legacy: vollständige .NET/WPF-Desktop-Shell
+## 2. Vollständige Windows-Desktop-Shell
 
-Die bisherige vollständige WPF-Anwendung kann vorläufig weiterhin separat mit
-`Install-NWOS.ps1` installiert werden; dieser Legacy-Weg benötigt das .NET 8
-SDK. Die folgenden Beschreibungen der Taskleiste, Windows-Shell-Integration
-und KI-Module beziehen sich auf diese Legacy-Anwendung, nicht auf den neuen
-.NET-freien Python-Kern.
+Die folgenden Beschreibungen der Taskleiste, Windows-Shell-Integration und
+KI-Module beziehen sich auf die vollständige WPF-Anwendung. Für Entwickler
+bleibt die Installation aus dem Quellcode über `Install-NWOS.ps1` verfügbar;
+dieser Weg benötigt das .NET 8 SDK.
 
 ## 3. Legacy-Tutorial: vollständige Desktop-Shell installieren
 

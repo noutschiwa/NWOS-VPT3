@@ -1,13 +1,22 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
+  <component name="AutoImportSettings">
+    <option name="autoReloadType" value="SELECTIVE" />
+  </component>
   <component name="ChangeListManager">
     <list default="true" id="5c341bf9-257d-4a7e-b227-52c8c96c6602" name="Changes" comment="">
-      <change beforePath="$PROJECT_DIR$/.idea/.gitignore" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/.idea/.name" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/.idea/misc.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/misc.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/.idea/modules.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/modules.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/.idea/nwos.iml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/NWOS-Portability/README.md" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-Portability/README.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/NWOS-Portability/python/install_nwos.py" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-Portability/python/install_nwos.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/NWOS-Portability/python/nwos_portable/host.py" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-Portability/python/nwos_portable/host.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/NWOS-Portability/python/nwos_portable/ipc.py" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-Portability/python/nwos_portable/ipc.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/NWOS-Portability/python/nwos_portable/quarantine.py" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-Portability/python/nwos_portable/quarantine.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/NWOS-Portability/python/nwos_portable/web_ui.py" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-Portability/python/nwos_portable/web_ui.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/NWOS-Portability/python/tests/test_install_nwos.py" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-Portability/python/tests/test_install_nwos.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/NWOS-Portability/python/tests/test_web_ui.py" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-Portability/python/tests/test_web_ui.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/NWOS-Portable-Setup.bat" beforeDir="false" />
       <change beforePath="$PROJECT_DIR$/NWOS-Setup.bat" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-Setup.bat" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/README.md" beforeDir="false" afterPath="$PROJECT_DIR$/README.md" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -17,27 +26,90 @@
   <component name="Git.Settings">
     <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
   </component>
-  <component name="ProjectColorInfo"><![CDATA[{
-  "customColor": "",
-  "associatedIndex": 3
-}]]></component>
+  <component name="NextEditCompletionFeaturesState">
+    <decayedCancelled>
+      <entry key="MS100" value="1.0000014257442926" />
+      <entry key="MS500" value="1.0875513250287834" />
+      <entry key="S2" value="2.8288886041443275" />
+      <entry key="S5" value="6.211280402522884" />
+      <entry key="S10" value="10.390596090768275" />
+      <entry key="S30" value="19.080949537097926" />
+      <entry key="S60" value="23.82708972230882" />
+      <entry key="M2" value="27.078856442143543" />
+      <entry key="M5" value="31.134036272046114" />
+      <entry key="M10" value="38.08694217696436" />
+      <entry key="M15" value="44.60791141145085" />
+      <entry key="M30" value="57.42399468614758" />
+      <entry key="H1" value="68.2497073474053" />
+      <entry key="H2" value="75.3796591664012" />
+      <entry key="H4" value="79.48423943726912" />
+      <entry key="D1" value="83.21701327326848" />
+      <entry key="W1" value="83.88737646756385" />
+    </decayedCancelled>
+    <decayedSelected>
+      <entry key="MS100" value="0.0" />
+      <entry key="MS500" value="0.0" />
+      <entry key="S2" value="0.0" />
+      <entry key="S5" value="0.0" />
+      <entry key="S10" value="0.0" />
+      <entry key="S30" value="0.0" />
+      <entry key="S60" value="0.0" />
+      <entry key="M2" value="0.0" />
+      <entry key="M5" value="0.0" />
+      <entry key="M10" value="0.0" />
+      <entry key="M15" value="0.0" />
+      <entry key="M30" value="0.0" />
+      <entry key="H1" value="0.0" />
+      <entry key="H2" value="0.0" />
+      <entry key="H4" value="0.0" />
+      <entry key="D1" value="0.0" />
+      <entry key="W1" value="0.0" />
+    </decayedSelected>
+    <decayedShown>
+      <entry key="MS100" value="0.9265893647747135" />
+      <entry key="MS500" value="1.0686142523932516" />
+      <entry key="S2" value="2.781609379384811" />
+      <entry key="S5" value="6.1690883162453565" />
+      <entry key="S10" value="10.36180545681909" />
+      <entry key="S30" value="19.068348706916005" />
+      <entry key="S60" value="23.820176322452316" />
+      <entry key="M2" value="27.07520771239828" />
+      <entry key="M5" value="31.132488573064684" />
+      <entry key="M10" value="38.086071459132185" />
+      <entry key="M15" value="44.60725863794305" />
+      <entry key="M30" value="57.423590535413894" />
+      <entry key="H1" value="68.24947066417171" />
+      <entry key="H2" value="75.37952916218076" />
+      <entry key="H4" value="79.48417104183466" />
+      <entry key="D1" value="83.21700135642362" />
+      <entry key="W1" value="83.88737475183454" />
+    </decayedShown>
+  </component>
+  <component name="ProjectColorInfo">{
+  &quot;customColor&quot;: &quot;&quot;,
+  &quot;associatedIndex&quot;: 3
+}</component>
   <component name="ProjectId" id="3Mn8wmcNG1uKOgXraKlQ6GN1JA9" />
   <component name="ProjectViewState">
     <option name="hideEmptyMiddlePackages" value="true" />
     <option name="showLibraryContents" value="true" />
   </component>
-  <component name="PropertiesComponent"><![CDATA[{
-  "keyToString": {
-    "ModuleVcsDetector.initialDetectionPerformed": "true",
-    "RunOnceActivity.ShowReadmeOnStart": "true",
-    "RunOnceActivity.git.unshallow": "true",
-    "RunOnceActivity.typescript.service.memoryLimit.init": "true",
-    "git-widget-placeholder": "main",
-    "kotlin-language-version-configured": "true",
-    "last_opened_file_path": "C:/NWOS/NWOS",
-    "nodejs_package_manager_path": "npm"
+  <component name="PropertiesComponent">{
+  &quot;keyToString&quot;: {
+    &quot;ModuleVcsDetector.initialDetectionPerformed&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.ShowReadmeOnStart&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.git.unshallow&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.typescript.service.memoryLimit.init&quot;: &quot;true&quot;,
+    &quot;git-widget-placeholder&quot;: &quot;main&quot;,
+    &quot;kotlin-language-version-configured&quot;: &quot;true&quot;,
+    &quot;last_opened_file_path&quot;: &quot;C:/NWOS/NWOS&quot;,
+    &quot;node.js.detected.package.eslint&quot;: &quot;true&quot;,
+    &quot;node.js.detected.package.tslint&quot;: &quot;true&quot;,
+    &quot;node.js.selected.package.eslint&quot;: &quot;(autodetect)&quot;,
+    &quot;node.js.selected.package.tslint&quot;: &quot;(autodetect)&quot;,
+    &quot;nodejs_package_manager_path&quot;: &quot;npm&quot;
   }
-}]]></component>
+}</component>
   <component name="SharedIndexes">
     <attachedChunks>
       <set>

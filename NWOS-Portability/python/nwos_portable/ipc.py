@@ -70,6 +70,7 @@ class CardinalIpcServer:
         self._request_timeout = request_timeout
         self._server: asyncio.AbstractServer | None = None
         self.web_ui: Any | None = None
+        self.shutdown_event: asyncio.Event | None = None
 
     async def start(
         self,
