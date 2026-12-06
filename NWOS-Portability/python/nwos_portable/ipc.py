@@ -21,6 +21,7 @@ from .contracts import (
     encode_frame,
 )
 from .ipc_auth import load_or_create_secret
+from .windows_pipe import CardinalNamedPipeServer, DEFAULT_PIPE_NAME
 
 
 DEFAULT_HOST = "127.0.0.1"
@@ -45,7 +46,7 @@ def external_caller_scopes(api_key_configured: bool) -> PermissionScope:
 
 
 class CardinalIpcServer:
-    """Loopback-only TCP transport compatible with NWOS's length-prefixed JSON."""
+    """Authenticated loopback TCP transport with an optional Windows pipe endpoint."""
 
     def __init__(
         self,
@@ -69,6 +70,7 @@ class CardinalIpcServer:
         self._auth_timeout = auth_timeout
         self._request_timeout = request_timeout
         self._server: asyncio.AbstractServer | None = None
+        self._named_pipe_server: CardinalNamedPipeServer | None = None
         self.web_ui: Any | None = None
         self.shutdown_event: asyncio.Event | None = None
 
@@ -95,6 +97,18 @@ class CardinalIpcServer:
         )
         self._logger.info("Cardinal IPC server listening on %s.", self.address)
 
+    async def start_named_pipe(self, pipe_name: str | None = None) -> None:
+        if self._named_pipe_server is not None:
+            raise RuntimeError("Cardinal named-pipe server is already running")
+        server = CardinalNamedPipeServer(
+            self._router,
+            pipe_name=pipe_name if pipe_name is not None else DEFAULT_PIPE_NAME,
+            logger=self._logger,
+            request_timeout=self._request_timeout,
+        )
+        await server.start()
+        self._named_pipe_server = server
+
     @property
     def address(self) -> tuple[str, int]:
         if self._server is None or not self._server.sockets:
@@ -103,6 +117,9 @@ class CardinalIpcServer:
         return str(host), int(port)
 
     async def close(self) -> None:
+        if self._named_pipe_server is not None:
+            named_pipe_server, self._named_pipe_server = self._named_pipe_server, None
+            await named_pipe_server.close()
         if self._server is None:
             return
         server, self._server = self._server, None

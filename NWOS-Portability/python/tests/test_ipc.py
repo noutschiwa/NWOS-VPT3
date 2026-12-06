@@ -1,7 +1,9 @@
 import asyncio
 import hashlib
 import hmac
+import json
 import logging
+import os
 import secrets
 import unittest
 
@@ -16,6 +18,8 @@ from nwos_portable import (
     TaskRouter,
     external_caller_scopes,
 )
+from nwos_portable.contracts import decode_frame, encode_frame, ModuleMessageResult
+from nwos_portable.windows_pipe import DEFAULT_PIPE_NAME
 
 
 class CardinalIpcTests(unittest.IsolatedAsyncioTestCase):
@@ -101,6 +105,10 @@ class CardinalIpcTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.server.start(host="0.0.0.0", port=0)
 
+    async def test_named_pipe_rejects_empty_name(self) -> None:
+        with self.assertRaisesRegex(ValueError, "local Windows named pipe"):
+            await self.server.start_named_pipe("")
+
     async def test_server_rejects_client_with_wrong_secret(self) -> None:
         host, port = self.server.address
         client = CardinalIpcClient(
@@ -141,6 +149,75 @@ class CardinalIpcTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(b"", await asyncio.wait_for(reader.read(), timeout=1))
         writer.close()
         await writer.wait_closed()
+
+
+@unittest.skipUnless(os.name == "nt", "Windows named pipes are only available on Windows")
+class CardinalNamedPipeTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        self.registry = ModuleRegistry()
+        self.registry.grant_external_scope(
+            EXTERNAL_CALLER_IDENTITY,
+            external_caller_scopes(api_key_configured=False),
+        )
+        self.received_source: str | None = None
+
+        async def handler(message: ModuleMessage) -> ModuleMessage:
+            self.received_source = message.source_module_id
+            return ModuleMessage.create(
+                message.target_module_id,
+                message.source_module_id,
+                "test.response",
+                '{"ok":true}',
+            )
+
+        self.registry.register("test.echo", handler)
+        logger = logging.getLogger(f"{__name__}.pipe")
+        logger.addHandler(logging.NullHandler())
+        logger.propagate = False
+        self.server = CardinalIpcServer(
+            TaskRouter(self.registry, logger),
+            secrets.token_bytes(32),
+            logger,
+        )
+        await self.server.start_named_pipe()
+
+    async def asyncTearDown(self) -> None:
+        await self.server.close()
+
+    async def test_round_trip_matches_dotnet_pipe_frame_and_replaces_source(self) -> None:
+        loop = asyncio.get_running_loop()
+        reader = asyncio.StreamReader()
+        protocol = asyncio.StreamReaderProtocol(reader)
+        transport, _ = await loop.create_pipe_connection(
+            lambda: protocol,
+            DEFAULT_PIPE_NAME,
+        )
+        writer = asyncio.StreamWriter(transport, protocol, reader, loop)
+        try:
+            request = ModuleMessage.create(
+                "forged.privileged.module",
+                "test.echo",
+                "test.echo",
+                '{"message":"hello"}',
+            )
+            writer.write(encode_frame(request.to_json()))
+            await writer.drain()
+
+            header = await asyncio.wait_for(reader.readexactly(4), timeout=1)
+            length = int.from_bytes(header, "little", signed=True)
+            payload = await asyncio.wait_for(reader.readexactly(length), timeout=1)
+            result = ModuleMessageResult.from_dict(json.loads(decode_frame(header + payload)))
+
+            self.assertEqual(ModuleMessageOutcome.DELIVERED, result.outcome)
+            self.assertEqual(EXTERNAL_CALLER_IDENTITY, self.received_source)
+            self.assertEqual("test.response", result.response.message_type)
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    async def test_named_pipe_server_rejects_duplicate_start(self) -> None:
+        with self.assertRaisesRegex(RuntimeError, "already running"):
+            await self.server.start_named_pipe()
 
 
 if __name__ == "__main__":

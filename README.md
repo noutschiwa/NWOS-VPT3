@@ -12,6 +12,11 @@ Der portable Python/Cardinal-Kern stellt zusätzlich eine responsive lokale
 Browseroberfläche für PC, Laptop, Tablet und Handy bereit. Er kann bei Bedarf
 mit `Setup.exe --portable` separat installiert werden. Das langfristige Ziel
 eines eigenständigen NWOS-Betriebssystems ist noch nicht erreicht.
+Als Migrationsschritt kann der Python-Kern unter Windows mit
+`NWOS_ENABLE_WINDOWS_NAMED_PIPE=1` den bestehenden Cardinal-Pipe-Vertrag
+bereitstellen. Das ist derzeit nur für Integrationstests gedacht: der Python-
+Kern deckt noch nicht alle Desktop-Module ab und ersetzt weder den Standardstart
+noch die vollständige Taskleiste.
 Das Android-Paket enthält ebenfalls den portablen Python/Cardinal-Kern und
 öffnet seine lokale Browseroberfläche in einer nativen Android-App. Es benötigt
 Android 7.0+ (API 24+) und unterstützt arm64-Geräte sowie x86_64-Emulatoren.

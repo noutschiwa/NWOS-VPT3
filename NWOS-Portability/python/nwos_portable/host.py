@@ -14,6 +14,7 @@ from .contracts import ModuleMessage, PermissionScope
 from .ipc import CardinalIpcServer, external_caller_scopes
 from .alice import ALICE_MODULE_ID, AliceSystemCheck
 from .web_ui import CardinalWebUi
+from .widgets import MODULE_ID as WIDGETS_MODULE_ID, WidgetsModule
 
 
 PORTABLE_MODULE_ID = "nwos.portable"
@@ -43,6 +44,7 @@ def create_host(
         state_directory=effective_state_directory,
         logger=logger,
     )
+    widgets = WidgetsModule(effective_state_directory)
 
     def capture_status() -> dict[str, object]:
         return {
@@ -66,6 +68,7 @@ def create_host(
 
     registry.register(PORTABLE_MODULE_ID, handle_status, PermissionScope.NONE)
     registry.register(ALICE_MODULE_ID, alice.handle_message, PermissionScope.FILE_SYSTEM_READ)
+    registry.register(WIDGETS_MODULE_ID, widgets.handle_message, PermissionScope.NONE)
     registry.grant_external_scope(
         EXTERNAL_CALLER_IDENTITY,
         external_caller_scopes(api_key_configured=False) | PermissionScope.FILE_SYSTEM_READ,
@@ -106,6 +109,8 @@ async def run_host() -> None:
             pid_file.write_text(str(process_id), encoding="ascii")
         await server.start()
         await server.web_ui.start()
+        if os.environ.get("NWOS_ENABLE_WINDOWS_NAMED_PIPE") == "1":
+            await server.start_named_pipe()
         host, port = server.address
         logger.info(
             "NWOS portable Python core is ready at %s:%d (Ctrl+C to stop).",

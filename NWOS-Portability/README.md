@@ -47,6 +47,15 @@ messages for user confirmation rather than executing them directly.
 The Python core does not yet start the WPF interface or host Alya, Marc, and
 Widgets.
 
+On Windows, the Python host can expose an opt-in compatibility endpoint for the
+existing `NWOS.Cardinal` named pipe by setting
+`NWOS_ENABLE_WINDOWS_NAMED_PIPE=1` before starting it. It uses the shared
+length-prefixed JSON contract, replaces caller-supplied module identities, and
+keeps the normal permission checks. This is an integration path for migration
+work only: the Python host has not replaced the full Cardinal module set, and
+the default installer must continue to start the tested .NET host and taskbar.
+Do not run both hosts at once; they intentionally compete for the same pipe.
+
 An Android application is defined under `android/`. The installable debug APK
 embeds the portable Python/Cardinal host and opens its local responsive
 dashboard. Build it with `Build-Mobile.ps1` after installing JDK 17+, Python
