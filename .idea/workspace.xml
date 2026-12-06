@@ -6,14 +6,17 @@
   <component name="ChangeListManager">
     <list default="true" id="5c341bf9-257d-4a7e-b227-52c8c96c6602" name="Changes" comment="">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/NWOS-KISysteme/NWOS.Cardinal/CardinalCodingAssistantModule.cs" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-KISysteme/NWOS.Cardinal/CardinalCodingAssistantModule.cs" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/NWOS-KISysteme/NWOS.Cardinal/MessageScopePolicy.cs" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-KISysteme/NWOS.Cardinal/MessageScopePolicy.cs" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/NWOS-KISysteme/NWOS.Cardinal/TaskRouter.cs" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-KISysteme/NWOS.Cardinal/TaskRouter.cs" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/NWOS-KISysteme/NWOS.Marc/MarcModule.cs" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-KISysteme/NWOS.Marc/MarcModule.cs" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/NWOS-Portability/README.md" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-Portability/README.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/NWOS-Portability/python/nwos_portable/__init__.py" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-Portability/python/nwos_portable/__init__.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/NWOS-Portability/python/nwos_portable/cardinal.py" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-Portability/python/nwos_portable/cardinal.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/NWOS-Portability/python/nwos_portable/host.py" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-Portability/python/nwos_portable/host.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/NWOS-Portability/python/nwos_portable/web_ui.py" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-Portability/python/nwos_portable/web_ui.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/NWOS-Portability/python/tests/test_cardinal.py" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-Portability/python/tests/test_cardinal.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/NWOS-Portability/python/tests/test_ipc.py" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-Portability/python/tests/test_ipc.py" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/README.md" beforeDir="false" afterPath="$PROJECT_DIR$/README.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/NWOS.Host/HostComposition.cs" beforeDir="false" afterPath="$PROJECT_DIR$/src/NWOS.Host/HostComposition.cs" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/tests/NWOS.Cardinal.Tests/CardinalCodingAssistantModuleTests.cs" beforeDir="false" afterPath="$PROJECT_DIR$/tests/NWOS.Cardinal.Tests/CardinalCodingAssistantModuleTests.cs" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/tests/NWOS.Cardinal.Tests/MessageScopePolicyTests.cs" beforeDir="false" afterPath="$PROJECT_DIR$/tests/NWOS.Cardinal.Tests/MessageScopePolicyTests.cs" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/tests/NWOS.Cardinal.Tests/TaskRouterTests.cs" beforeDir="false" afterPath="$PROJECT_DIR$/tests/NWOS.Cardinal.Tests/TaskRouterTests.cs" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/tests/NWOS.Marc.Tests/MarcModuleTests.cs" beforeDir="false" afterPath="$PROJECT_DIR$/tests/NWOS.Marc.Tests/MarcModuleTests.cs" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -25,23 +28,23 @@
   </component>
   <component name="NextEditCompletionFeaturesState">
     <decayedCancelled>
-      <entry key="MS100" value="1.0000000588365199" />
-      <entry key="MS500" value="1.0467113915799966" />
-      <entry key="S2" value="2.0929506638083475" />
-      <entry key="S5" value="3.3354484456060853" />
-      <entry key="S10" value="4.046569058198068" />
-      <entry key="S30" value="4.650922167070748" />
-      <entry key="S60" value="4.8825481172726075" />
-      <entry key="M2" value="5.59001347273332" />
-      <entry key="M5" value="9.283350836794556" />
-      <entry key="M10" value="21.560027334692286" />
-      <entry key="M15" value="36.77987742927001" />
-      <entry key="M30" value="73.84566984014462" />
-      <entry key="H1" value="111.87239661795171" />
-      <entry key="H2" value="140.21824958598876" />
-      <entry key="H4" value="157.7275372947683" />
-      <entry key="D1" value="174.40903302457662" />
-      <entry key="W1" value="177.48151735637583" />
+      <entry key="MS100" value="1.0" />
+      <entry key="MS500" value="1.0" />
+      <entry key="S2" value="1.0" />
+      <entry key="S5" value="1.000000000001254" />
+      <entry key="S10" value="1.0000046314553663" />
+      <entry key="S30" value="1.1843486264680794" />
+      <entry key="S60" value="4.083714746902011" />
+      <entry key="M2" value="14.161863033090421" />
+      <entry key="M5" value="33.390373919750736" />
+      <entry key="M10" value="48.87758392993913" />
+      <entry key="M15" value="62.16558337519911" />
+      <entry key="M30" value="98.49811292047505" />
+      <entry key="H1" value="143.5166839367491" />
+      <entry key="H2" value="181.46526436804822" />
+      <entry key="H4" value="206.5436005411147" />
+      <entry key="D1" value="231.49899526851277" />
+      <entry key="W1" value="236.20298512006656" />
     </decayedCancelled>
     <decayedSelected>
       <entry key="MS100" value="0.0" />
@@ -63,23 +66,23 @@
       <entry key="W1" value="0.0" />
     </decayedSelected>
     <decayedShown>
-      <entry key="MS100" value="0.9395228056527385" />
-      <entry key="MS500" value="1.0338862348006217" />
-      <entry key="S2" value="2.087126823808957" />
-      <entry key="S5" value="3.331863097355221" />
-      <entry key="S10" value="4.044416883136057" />
-      <entry key="S30" value="4.6501029645219125" />
-      <entry key="S60" value="4.882118868806298" />
-      <entry key="M2" value="5.589768214775904" />
-      <entry key="M5" value="9.283170419440877" />
-      <entry key="M10" value="21.559727597823862" />
-      <entry key="M15" value="36.77948408870215" />
-      <entry key="M30" value="73.84522767965763" />
-      <entry key="H1" value="111.87204712062984" />
-      <entry key="H2" value="140.21802658345393" />
-      <entry key="H4" value="157.7274108327443" />
-      <entry key="D1" value="174.40900956644998" />
-      <entry key="W1" value="177.48151394248626" />
+      <entry key="MS100" value="0.7900413118633771" />
+      <entry key="MS500" value="0.9539595505475581" />
+      <entry key="S2" value="0.9882856515007326" />
+      <entry key="S5" value="0.9952976898154049" />
+      <entry key="S10" value="0.9976507036103999" />
+      <entry key="S30" value="1.1835326212616275" />
+      <entry key="S60" value="4.083062999210694" />
+      <entry key="M2" value="14.161111271367238" />
+      <entry key="M5" value="33.38974574484309" />
+      <entry key="M10" value="48.87711236872734" />
+      <entry key="M15" value="62.16514254926455" />
+      <entry key="M30" value="98.49768191145854" />
+      <entry key="H1" value="143.5163265108199" />
+      <entry key="H2" value="181.46502405428146" />
+      <entry key="H4" value="206.54345978010673" />
+      <entry key="D1" value="231.4989683678232" />
+      <entry key="W1" value="236.202981184153" />
     </decayedShown>
   </component>
   <component name="ProjectColorInfo">{

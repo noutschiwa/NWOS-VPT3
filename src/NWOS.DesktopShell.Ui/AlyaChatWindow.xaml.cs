@@ -104,6 +104,17 @@ public partial class AlyaChatWindow : Window
         }
 
         var userMessage = RedactSecrets(ChatInputTextBox.Text.Trim());
+        var isNwosTask = _mode == AiConversationMemory.MarcMode
+            && userMessage.StartsWith("/nwos", StringComparison.OrdinalIgnoreCase)
+            && (userMessage.Length == 5 || char.IsWhiteSpace(userMessage[5]));
+        var nwosTask = isNwosTask ? userMessage[5..].Trim() : string.Empty;
+        if (isNwosTask && nwosTask.Length == 0)
+        {
+            _lines.Add(new ConversationLine("CAI", "Bitte gib nach `/nwos` einen NWOS-Auftrag an."));
+            ConversationScrollViewer.ScrollToEnd();
+            return;
+        }
+
         ChatInputTextBox.Clear();
         _sending = true;
         SetControlsEnabled(false);
@@ -117,7 +128,9 @@ public partial class AlyaChatWindow : Window
             var (alyaReply, marcReply) = _mode switch
             {
                 AiConversationMemory.AlyaMode => (await SendToModuleAsync("nwos.alya", "alya.chat", history), null),
-                AiConversationMemory.MarcMode => (null, await SendToModuleAsync("nwos.marc", "marc.chat", history)),
+                AiConversationMemory.MarcMode => (null, isNwosTask
+                    ? await SendNwosDevelopmentTaskAsync(nwosTask)
+                    : await SendToModuleAsync("nwos.marc", "marc.chat", history)),
                 AiConversationMemory.JointMode => await SendToBothAsync(history),
                 _ => throw new InvalidOperationException("Unbekannter KI-Chatmodus."),
             };
@@ -194,6 +207,29 @@ public partial class AlyaChatWindow : Window
             || string.IsNullOrWhiteSpace(reply.GetString()))
         {
             throw new InvalidDataException($"{moduleId} hat keine gültige Chat-Antwort geliefert.");
+        }
+
+        return RedactSecrets(reply.GetString()!);
+    }
+
+    private async Task<string> SendNwosDevelopmentTaskAsync(string task)
+    {
+        using var response = await _cardinal.CallAsync(
+            "nwos.marc",
+            "marc.developNwos",
+            new { task },
+            PermissionScope.NetworkGeneral);
+
+        if (response is null)
+        {
+            throw new InvalidOperationException(_cardinal.LastError ?? "Marc konnte Cardinal nicht erreichen.");
+        }
+
+        if (!response.RootElement.TryGetProperty("reply", out var reply)
+            || reply.ValueKind != JsonValueKind.String
+            || string.IsNullOrWhiteSpace(reply.GetString()))
+        {
+            throw new InvalidDataException("Cardinal hat keinen NWOS-Entwicklungsvorschlag zurückgegeben.");
         }
 
         return RedactSecrets(reply.GetString()!);

@@ -61,6 +61,30 @@ public class TaskRouterTests
     }
 
     [Fact]
+    public async Task Reports_module_failure_to_internal_error_observer()
+    {
+        var (registry, router) = CreateSut();
+        var faultyModule = new FakeModule("nwos.marc") { ThrowOnHandleMessage = true };
+        registry.Register(new FakeModule("nwos.alice"), PermissionScope.FileSystemRead);
+        registry.Register(faultyModule, PermissionScope.FileSystemRead);
+        ModuleMessage? reportedMessage = null;
+        Exception? reportedException = null;
+        router.ModuleFailed += (message, exception) =>
+        {
+            reportedMessage = message;
+            reportedException = exception;
+        };
+        var message = ModuleMessage.Create(
+            "nwos.alice", "nwos.marc", "ping", "{}", PermissionScope.FileSystemRead);
+
+        var result = await router.RouteAsync(message, CancellationToken.None);
+
+        Assert.Equal(RoutingOutcome.ModuleFailure, result.Outcome);
+        Assert.Same(message, reportedMessage);
+        Assert.NotNull(reportedException);
+    }
+
+    [Fact]
     public async Task Does_not_auto_deliver_system_change_messages_without_confirmation()
     {
         var (registry, router) = CreateSut();

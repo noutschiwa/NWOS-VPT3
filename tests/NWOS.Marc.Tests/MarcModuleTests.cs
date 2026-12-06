@@ -89,6 +89,55 @@ public class MarcModuleTests
         Assert.Equal("Hallo vom Marc.", payload.RootElement.GetProperty("reply").GetString());
     }
 
+    [Fact]
+    public async Task Development_task_is_routed_to_cardinal_after_workspace_setup()
+    {
+        var messenger = new StubMessenger((message, _) =>
+        {
+            using var requestPayload = JsonDocument.Parse(message.PayloadJson);
+            var userMessage = requestPayload.RootElement.GetProperty("messages")[0]
+                .GetProperty("content").GetString();
+            var reply = userMessage switch
+            {
+                "/workspace" => "Noch kein NWOS-Arbeitsbereich gesetzt.",
+                "/workspace auto" => "Arbeitsbereich: `C:\\NWOS`.",
+                "Behebe den Fehler" => "Vorschlag review-123; bitte vor Anwendung prüfen.",
+                _ => throw new InvalidOperationException($"Unerwartete Cardinal-Nachricht: {userMessage}"),
+            };
+            var response = ModuleMessage.Create(
+                "nwos.cardinal",
+                message.SourceModuleId,
+                "cardinal.chat.result",
+                JsonSerializer.Serialize(new { reply }),
+                PermissionScope.None);
+            return Task.FromResult(new ModuleMessageResult(ModuleMessageOutcome.Delivered, response, null));
+        });
+        var module = new MarcModule(messenger: messenger);
+        await module.StartAsync(CancellationToken.None);
+        var request = ModuleMessage.Create(
+            "external.ipc",
+            module.ModuleId,
+            "marc.developNwos",
+            """{"task":"Behebe den Fehler"}""",
+            PermissionScope.NetworkGeneral);
+
+        var responseMessage = await module.HandleMessageAsync(request, CancellationToken.None);
+
+        using var response = JsonDocument.Parse(responseMessage!.PayloadJson);
+        Assert.True(response.RootElement.GetProperty("forwarded").GetBoolean());
+        Assert.True(response.RootElement.GetProperty("requiresApproval").GetBoolean());
+        Assert.Equal(3, messenger.Messages.Count);
+        Assert.All(messenger.Messages, message =>
+        {
+            Assert.Equal("nwos.marc", message.SourceModuleId);
+            Assert.Equal("nwos.cardinal", message.TargetModuleId);
+            Assert.Equal("cardinal.chat", message.MessageType);
+        });
+        Assert.Equal("Behebe den Fehler",
+            JsonDocument.Parse(messenger.Messages[^1].PayloadJson)
+                .RootElement.GetProperty("messages")[0].GetProperty("content").GetString());
+    }
+
     private static string CreateTempDir()
     {
         var dir = Path.Combine(Path.GetTempPath(), "nwos-marc-module-tests-" + Guid.NewGuid().ToString("N"));
@@ -103,5 +152,17 @@ public class MarcModuleTests
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken) => send(request, cancellationToken);
+    }
+
+    private sealed class StubMessenger(
+        Func<ModuleMessage, CancellationToken, Task<ModuleMessageResult>> send) : IModuleMessenger
+    {
+        public List<ModuleMessage> Messages { get; } = [];
+
+        public Task<ModuleMessageResult> SendAsync(ModuleMessage message, CancellationToken cancellationToken)
+        {
+            Messages.Add(message);
+            return send(message, cancellationToken);
+        }
     }
 }

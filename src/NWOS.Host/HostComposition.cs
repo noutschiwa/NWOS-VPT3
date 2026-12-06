@@ -84,8 +84,25 @@ public static class HostComposition
         await settingsStore.LoadAsync(CancellationToken.None);
 
         var cardinal = host.Services.GetRequiredService<CardinalService>();
-        var codingAssistant = new CardinalCodingAssistantModule(stateDirectory: configDirectory);
+        var codingAssistant = new CardinalCodingAssistantModule(
+            stateDirectory: configDirectory,
+            logger: host.Services.GetRequiredService<ILogger<CardinalCodingAssistantModule>>());
         cardinal.RegisterModule(codingAssistant, NWOS.Contracts.PermissionScope.NetworkGeneral);
+        var taskRouter = host.Services.GetRequiredService<TaskRouter>();
+        taskRouter.ModuleFailed += (message, exception) =>
+        {
+            if (message.TargetModuleId.Equals(codingAssistant.ModuleId, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            if (!codingAssistant.TryQueueRuntimeError(message, exception))
+            {
+                logger.LogDebug(
+                    "Laufzeitfehler von {Module} wurde nicht erneut für Cardinal vorgemerkt (Drosselung oder Warteschlange voll).",
+                    message.TargetModuleId);
+            }
+        };
         logger.LogInformation("Modul {Module} registriert (NWOS-Dateizugriff nur im freigegebenen Arbeitsbereich, ohne Prozesszugriff).",
             codingAssistant.ModuleId);
         if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENAI_API_KEY")))
@@ -152,7 +169,7 @@ public static class HostComposition
 
         if (configuration.EnableMarc)
         {
-            var marc = new MarcModule();
+            var marc = new MarcModule(messenger: cardinal);
             cardinal.RegisterModule(marc, configuration.ScopesFor(marc.ModuleId));
             logger.LogInformation("Modul {Module} registriert.", marc.ModuleId);
         }

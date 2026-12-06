@@ -73,7 +73,7 @@
                             BorderBrush="#3B4658"
                             ToolTip="Lesender Diagnosebericht; keine Systemänderungen" />
                     <TextBlock Margin="2,12,2,0"
-                               Text="Gesprächsnotizen und letzte Nachrichten bleiben lokal gespeichert. KI-Eingaben und Kontext werden an den konfigurierten Anbieter gesendet."
+                                Text="Im Marc-Modus: `/nwos &lt;Auftrag&gt;` erstellt einen prüfbaren NWOS-Codevorschlag. Gesprächsnotizen bleiben lokal; KI-Eingaben und Kontext werden an den konfigurierten Anbieter gesendet."
                                Foreground="#9CA3AF"
                                FontSize="10"
                                TextWrapping="Wrap" />

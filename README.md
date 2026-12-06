@@ -145,10 +145,10 @@ Für die KI-Chats von Alya, Alice, Marc und Cardinal `OPENAI_API_KEY` als Benutz
 ### Cardinal-Module und KI
 
 - **Cardinal:** Verwaltet Module, Berechtigungen und die Named-Pipe-IPC zwischen Diensten und UI.
-- **Cardinal-Code-Agent:** Liest relevante Text-/Quelldateien nur aus dem ausdrücklich gesetzten NWOS-Arbeitsbereich und erstellt Vorschläge mit exakter Ersetzung. Keine Dateiänderung erfolgt ohne explizites `ANWENDEN <ID>`. Ein dauerhaftes lokales Review speichert Aufgabe, Patch, Prüfschritte, Status und Hashes. Keine Prozessausführung oder automatischen Tests.
+- **Cardinal-Code-Agent:** Marc leitet NWOS-Entwicklungsaufträge intern über Cardinals berechtigungsgeprüften Nachrichtenweg weiter. Cardinal liest dafür relevante Text-/Quelldateien nur aus dem validierten NWOS-Arbeitsbereich und erstellt Vorschläge mit exakter Ersetzung. Bei Modulfehlern kann Cardinal begrenzte, secret-redigierte Diagnosen ebenfalls als Vorschläge prüfen; gleiche Fehler werden zehn Minuten und insgesamt höchstens fünf Fehlerprüfungen pro Stunde zugelassen. Keine Dateiänderung erfolgt ohne explizites `ANWENDEN <ID>`. Ein dauerhaftes lokales Review speichert Aufgabe, Patch, Prüfschritte, Status und Hashes. Befehle und Tests werden nicht automatisch ausgeführt; Tests bleiben konkrete Vorschläge zur kontrollierten manuellen Ausführung.
 - **Alya:** Benutzerkontakt und optionaler OpenAI-Chat.
 - **Alice:** Suche, Ereignisse, manuell auslösbarer Sicherheits-Scan und lesender Systemcheck mit verfügbaren Windows-Metriken, Laufwerken, Prozessübersicht und Datei-Heuristiken im überwachten Verzeichnis. Der Check ändert keine Nutzdateien oder Systemeinstellungen; Erkennungen werden lokal im Audit protokolliert. Die Heuristiken ersetzen kein Antivirus-Produkt und scannen nicht das gesamte System.
-- **Marc:** Lokale NWOS-Funktionen sowie separater OpenAI-Chat; Chatnachrichten führen keine Datei-, Prozess- oder Systemeinstellungen-Aktionen aus.
+- **Marc:** Lokale NWOS-Funktionen sowie separater OpenAI-Chat; Chatnachrichten führen keine Datei-, Prozess- oder Systemeinstellungen-Aktionen aus. Im Marc-Modus des CAI-Chats startet `/nwos <Auftrag>` die Übergabe über `marc.developNwos` an Cardinal; es entstehen ausschließlich prüfbare Codevorschläge.
 - **Widgets und System Center:** Weitere Modul- und Systemfunktionen, abhängig von der jeweiligen Konfiguration.
 
 ## 5. Legacy-Entwicklung und manueller Start

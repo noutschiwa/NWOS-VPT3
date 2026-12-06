@@ -19,7 +19,7 @@ public static class MessageScopePolicy
             => PermissionScope.FileSystemWrite,
         "icon.listStates" or "box.list" or "box.search" or "search.global" or "alice.systemCheck"
             => PermissionScope.FileSystemRead,
-        "marc.chat" => PermissionScope.NetworkGeneral,
+        "marc.chat" or "marc.developNwos" => PermissionScope.NetworkGeneral,
 
         "widget.create" or "widget.move" or "widget.resize" or "widget.setEnabled" or "widget.remove"
             => PermissionScope.FileSystemWrite,

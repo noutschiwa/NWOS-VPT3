@@ -16,6 +16,7 @@ namespace NWOS.Marc;
 ///   - "marc.launchApp"        { "executablePath": string, "arguments"?: string }
 ///   - "marc.closeApp"         { "processId": int }
 ///   - "marc.chat"             { "messages": [{ "role": "user|assistant", "content": "..." }] }
+///   - "marc.developNwos"      { "task": string }
 /// </summary>
 public sealed class MarcModule : IModule
 {
@@ -26,12 +27,14 @@ public sealed class MarcModule : IModule
     private readonly FileTaskExecutor _fileTasks = new();
     private readonly ProcessController _processController = new();
     private readonly OpenAiChatClient _chatClient;
+    private readonly IModuleMessenger? _messenger;
 
     private bool _started;
 
-    public MarcModule(OpenAiChatClient? chatClient = null)
+    public MarcModule(OpenAiChatClient? chatClient = null, IModuleMessenger? messenger = null)
     {
         _chatClient = chatClient ?? new OpenAiChatClient();
+        _messenger = messenger;
     }
 
     public Task StartAsync(CancellationToken cancellationToken)
@@ -66,6 +69,7 @@ public sealed class MarcModule : IModule
             "marc.organizeFolder" => HandleOrganizeFolder(root),
             "marc.launchApp" => HandleLaunchApp(root),
             "marc.closeApp" => HandleCloseApp(root),
+            "marc.developNwos" => await HandleDevelopmentTaskAsync(root, cancellationToken),
             "marc.chat" => new
             {
                 reply = await _chatClient.CompleteAsync(
@@ -78,8 +82,6 @@ public sealed class MarcModule : IModule
             _ => throw new NotSupportedException($"Unbekannter MessageType '{message.MessageType}' für {ModuleId}."),
         };
 
-        await Task.CompletedTask; // Platzhalter für zukünftige async Dateioperationen; aktuell alles synchron.
-
         return message with
         {
             MessageId = Guid.NewGuid().ToString("N"),
@@ -88,6 +90,75 @@ public sealed class MarcModule : IModule
             MessageType = $"{message.MessageType}.result",
             PayloadJson = JsonSerializer.Serialize(result, NwosJson.ResponseOptions),
         };
+    }
+
+    private async Task<object> HandleDevelopmentTaskAsync(
+        JsonElement root,
+        CancellationToken cancellationToken)
+    {
+        if (_messenger is null)
+        {
+            throw new InvalidOperationException("Cardinal ist für interne NWOS-Entwicklungsaufgaben nicht erreichbar.");
+        }
+
+        var task = root.TryGetProperty("task", out var taskValue)
+            && taskValue.ValueKind == JsonValueKind.String
+                ? taskValue.GetString()?.Trim() ?? string.Empty
+                : string.Empty;
+        if (task.Length == 0 || task.Length > 4000)
+        {
+            throw new ArgumentException("Die NWOS-Aufgabe muss zwischen 1 und 4000 Zeichen lang sein.");
+        }
+
+        var workspaceReply = await SendCardinalChatAsync("/workspace", cancellationToken);
+        if (workspaceReply.StartsWith("Noch kein NWOS-Arbeitsbereich gesetzt", StringComparison.OrdinalIgnoreCase))
+        {
+            workspaceReply = await SendCardinalChatAsync("/workspace auto", cancellationToken);
+        }
+
+        if (!workspaceReply.StartsWith("Arbeitsbereich:", StringComparison.OrdinalIgnoreCase))
+        {
+            return new
+            {
+                forwarded = false,
+                reply = workspaceReply,
+                requiresApproval = true,
+            };
+        }
+
+        var reply = await SendCardinalChatAsync(task, cancellationToken);
+        return new
+        {
+            forwarded = true,
+            reply,
+            requiresApproval = true,
+        };
+    }
+
+    private async Task<string> SendCardinalChatAsync(string userMessage, CancellationToken cancellationToken)
+    {
+        var payloadJson = JsonSerializer.Serialize(
+            new { messages = new[] { new { role = "user", content = userMessage } } },
+            NwosJson.ResponseOptions);
+        var message = ModuleMessage.Create(
+            ModuleId,
+            "nwos.cardinal",
+            "cardinal.chat",
+            payloadJson,
+            PermissionScope.None);
+        var result = await _messenger!.SendAsync(message, cancellationToken);
+
+        if (result.Outcome != ModuleMessageOutcome.Delivered || result.Response is null)
+        {
+            throw new InvalidOperationException(
+                result.Reason ?? $"Cardinal konnte die Nachricht nicht verarbeiten ({result.Outcome}).");
+        }
+
+        using var response = JsonDocument.Parse(result.Response.PayloadJson);
+        return response.RootElement.TryGetProperty("reply", out var reply)
+            && reply.ValueKind == JsonValueKind.String
+                ? reply.GetString() ?? string.Empty
+                : throw new InvalidDataException("Cardinal hat keine gültige Antwort zurückgegeben.");
     }
 
     private static IReadOnlyList<OpenAiChatMessage> ReadChatMessages(JsonElement root)

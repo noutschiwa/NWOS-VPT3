@@ -50,6 +50,7 @@ public class MessageScopePolicyTests
     [InlineData("alya.chat")]
     [InlineData("alice.chat")]
     [InlineData("marc.chat")]
+    [InlineData("marc.developNwos")]
     public void Chat_requires_network_scope_for_external_ui(string messageType)
     {
         var permissions = CreateWithExternalUi();
@@ -83,6 +84,7 @@ public class MessageScopePolicyTests
     [InlineData("alice.scan", PermissionScope.None)]
     [InlineData("alice.systemCheck", PermissionScope.FileSystemRead)]
     [InlineData("marc.chat", PermissionScope.NetworkGeneral)]
+    [InlineData("marc.developNwos", PermissionScope.NetworkGeneral)]
     [InlineData("unbekannt.typ", PermissionScope.None)]
     public void Policy_returns_expected_minimum(string messageType, PermissionScope expected)
     {

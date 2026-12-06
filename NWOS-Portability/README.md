@@ -82,6 +82,10 @@ closing only an active process it started itself; the local UI lists those
 processes and requires confirmation for each close request. It first asks the
 process to exit gracefully, then force-terminates it after a five-second
 timeout.
+The portable Python Marc module does not yet include Cardinal's code-review
+handoff or automatic runtime-error review; these workflows are currently
+available only in the full Windows host. Neither implementation executes
+proposed tests automatically.
 The portable System Center module now reports CPU, memory, disk, and process
 status; lists processes with protected-system-process labels; performs
 non-recursive cleanup of old top-level temporary files; and implements the

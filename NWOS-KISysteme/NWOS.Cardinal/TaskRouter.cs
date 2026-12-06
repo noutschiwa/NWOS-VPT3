@@ -17,6 +17,8 @@ public sealed class TaskRouter
     private readonly ILogger<TaskRouter> _logger;
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _moduleGates = new(StringComparer.Ordinal);
 
+    public event Action<ModuleMessage, Exception>? ModuleFailed;
+
     public TaskRouter(ModuleRegistry registry, PermissionManager permissions, ILogger<TaskRouter> logger)
     {
         _registry = registry;
@@ -81,6 +83,16 @@ public sealed class TaskRouter
             _logger.LogError(ex,
                 "Modul {Target} hat Nachricht {MessageId} nicht verarbeitet - wird isoliert behandelt.",
                 message.TargetModuleId, message.MessageId);
+            try
+            {
+                ModuleFailed?.Invoke(message, ex);
+            }
+            catch (Exception callbackException)
+            {
+                _logger.LogError(callbackException, "Fehlerbehandlung für Modul {Target} konnte nicht vorgemerkt werden.",
+                    message.TargetModuleId);
+            }
+
             return RoutingResult.ModuleFailure(ex.Message);
         }
     }

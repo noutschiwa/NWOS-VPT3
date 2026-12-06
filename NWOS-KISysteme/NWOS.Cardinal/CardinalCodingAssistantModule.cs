@@ -3,6 +3,9 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using System.Threading.Channels;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using NWOS.AI;
 using NWOS.Contracts;
 
@@ -45,6 +48,9 @@ public sealed class CardinalCodingAssistantModule : IModule
     private const int MaxWorkspaceSearchDepth = 6;
     private const string WorkspaceFileName = "cardinal-workspace.json";
     private const string ReviewDirectoryName = "cardinal-code-review";
+    private const int MaxRuntimeErrorReviewsPerHour = 5;
+    private static readonly TimeSpan RuntimeErrorCooldown = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan RuntimeErrorWindow = TimeSpan.FromHours(1);
 
     private const string SystemPrompt = """
         Du bist Cardinal, der Code-Agent für NWOS. Cardinal ist das sicherheitskritische
@@ -57,7 +63,9 @@ public sealed class CardinalCodingAssistantModule : IModule
         getestet oder geändert zu haben. Der Nutzer prüft den Vorschlag und muss ihn
         ausdrücklich mit `ANWENDEN <id>` bestätigen. Keine Änderungen an Dateien
         außerhalb des konfigurierten Projektordners, keine Secrets, Schlüssel,
-        Zugangsdaten, ausführbaren Dateien, Skripte oder Build-Artefakte.
+        Zugangsdaten, ausführbaren Dateien, Skripte oder Build-Artefakte. Python-
+        und Java-Quellcodedateien sind Projektquellcode und dürfen vorgeschlagen
+        werden; sie werden niemals automatisch ausgeführt.
 
         Antworte NUR mit einem JSON-Objekt ohne Markdown-Codezaun:
         {"summary":"kurze Erklärung","edits":[{"path":"relativer/Pfad.cs","before":"exakter vorhandener Text","after":"ersetzter Text"}],"tests":["konkreter Test"],"risks":["Risiko oder leer"]}
@@ -70,7 +78,7 @@ public sealed class CardinalCodingAssistantModule : IModule
 
     private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".cs", ".xaml", ".csproj", ".props", ".targets", ".md", ".json", ".xml",
+        ".cs", ".xaml", ".csproj", ".props", ".targets", ".py", ".java", ".md", ".json", ".xml",
         ".yml", ".yaml", ".sln", ".txt",
     };
 
@@ -94,8 +102,21 @@ public sealed class CardinalCodingAssistantModule : IModule
     private readonly string _stateDirectory;
     private readonly string _reviewDirectory;
     private readonly string[]? _workspaceSearchRoots;
+    private readonly ILogger<CardinalCodingAssistantModule> _logger;
     private readonly Dictionary<string, CardinalCodeReview> _pendingReviews = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _reviewLock = new();
+    private readonly object _runtimeErrorLock = new();
+    private readonly Dictionary<string, DateTimeOffset> _recentRuntimeErrors = new(StringComparer.Ordinal);
+    private readonly Queue<DateTimeOffset> _runtimeErrorReviewTimes = new();
+    private readonly Channel<RuntimeError> _runtimeErrors = Channel.CreateBounded<RuntimeError>(
+        new BoundedChannelOptions(8)
+        {
+            FullMode = BoundedChannelFullMode.Wait,
+            SingleReader = true,
+            SingleWriter = false,
+        });
+    private CancellationTokenSource? _runtimeErrorCancellation;
+    private Task? _runtimeErrorWorker;
     private bool _started;
 
     public string ModuleId => "nwos.cardinal";
@@ -104,9 +125,11 @@ public sealed class CardinalCodingAssistantModule : IModule
     public CardinalCodingAssistantModule(
         OpenAiChatClient? chatClient = null,
         string? stateDirectory = null,
-        IEnumerable<string>? workspaceSearchRoots = null)
+        IEnumerable<string>? workspaceSearchRoots = null,
+        ILogger<CardinalCodingAssistantModule>? logger = null)
     {
         _chatClient = chatClient ?? new OpenAiChatClient();
+        _logger = logger ?? NullLogger<CardinalCodingAssistantModule>.Instance;
         _stateDirectory = Path.GetFullPath(stateDirectory
             ?? Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -119,13 +142,156 @@ public sealed class CardinalCodingAssistantModule : IModule
     public Task StartAsync(CancellationToken cancellationToken)
     {
         _started = true;
+        _runtimeErrorCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _runtimeErrorWorker = ProcessRuntimeErrorsAsync(_runtimeErrorCancellation.Token);
         return Task.CompletedTask;
     }
 
-    public Task StopAsync(CancellationToken cancellationToken)
+    public async Task StopAsync(CancellationToken cancellationToken)
     {
         _started = false;
-        return Task.CompletedTask;
+        _runtimeErrorCancellation?.Cancel();
+        if (_runtimeErrorWorker is not null)
+        {
+            try
+            {
+                await _runtimeErrorWorker.WaitAsync(cancellationToken);
+            }
+            catch (OperationCanceledException) when (_runtimeErrorCancellation?.IsCancellationRequested == true)
+            {
+            }
+        }
+
+        _runtimeErrorCancellation?.Dispose();
+        _runtimeErrorCancellation = null;
+        _runtimeErrorWorker = null;
+    }
+
+    public bool TryQueueRuntimeError(ModuleMessage failedMessage, Exception exception)
+    {
+        if (!_started
+            || failedMessage.TargetModuleId.Equals(ModuleId, StringComparison.OrdinalIgnoreCase)
+            || string.IsNullOrWhiteSpace(failedMessage.TargetModuleId))
+        {
+            return false;
+        }
+
+        var exceptionMessage = exception.Message.Length > 2000
+            ? exception.Message[..2000]
+            : exception.Message;
+        var safeMessage = RedactSecrets(exceptionMessage);
+        if (safeMessage.Length > 1000)
+        {
+            safeMessage = safeMessage[..1000];
+        }
+
+        var error = new RuntimeError(
+            failedMessage.TargetModuleId,
+            failedMessage.MessageType,
+            exception.GetType().Name,
+            safeMessage);
+        var signature = ComputeHash(
+            $"{error.ModuleId}|{error.MessageType}|{error.ExceptionType}|{error.Message}");
+
+        lock (_runtimeErrorLock)
+        {
+            var now = DateTimeOffset.UtcNow;
+            foreach (var oldSignature in _recentRuntimeErrors
+                         .Where(item => now - item.Value >= RuntimeErrorCooldown)
+                         .Select(item => item.Key)
+                         .ToArray())
+            {
+                _recentRuntimeErrors.Remove(oldSignature);
+            }
+
+            while (_runtimeErrorReviewTimes.TryPeek(out var oldestReview)
+                   && now - oldestReview >= RuntimeErrorWindow)
+            {
+                _runtimeErrorReviewTimes.Dequeue();
+            }
+
+            if (_recentRuntimeErrors.ContainsKey(signature)
+                || _runtimeErrorReviewTimes.Count >= MaxRuntimeErrorReviewsPerHour)
+            {
+                return false;
+            }
+
+            if (_recentRuntimeErrors.Count >= 128)
+            {
+                var oldest = _recentRuntimeErrors.MinBy(item => item.Value).Key;
+                _recentRuntimeErrors.Remove(oldest);
+            }
+
+            _recentRuntimeErrors[signature] = now;
+            if (_runtimeErrors.Writer.TryWrite(error))
+            {
+                _runtimeErrorReviewTimes.Enqueue(now);
+                return true;
+            }
+
+            _recentRuntimeErrors.Remove(signature);
+            return false;
+        }
+    }
+
+    private async Task ProcessRuntimeErrorsAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await foreach (var error in _runtimeErrors.Reader.ReadAllAsync(cancellationToken))
+            {
+                try
+                {
+                    var root = LoadWorkspaceRoot();
+                    if (root is null)
+                    {
+                        var discoveredRoot = FindWorkspaceRoot();
+                        if (discoveredRoot is null)
+                        {
+                            _logger.LogWarning(
+                                "Fehler von {Module} wurde erkannt, aber kein sicherer NWOS-Arbeitsbereich ist konfiguriert.",
+                                error.ModuleId);
+                            continue;
+                        }
+
+                        var workspaceReply = SetWorkspace(discoveredRoot);
+                        if (!workspaceReply.StartsWith("Arbeitsbereich:", StringComparison.OrdinalIgnoreCase))
+                        {
+                            _logger.LogWarning("Automatische Workspace-Einrichtung fehlgeschlagen: {Reason}", workspaceReply);
+                            continue;
+                        }
+
+                        root = LoadWorkspaceRoot();
+                    }
+
+                    if (root is null)
+                    {
+                        _logger.LogWarning("Fehler von {Module} wird nicht bearbeitet: der NWOS-Arbeitsbereich ist ungültig.", error.ModuleId);
+                        continue;
+                    }
+
+                    var task = $"Analysiere diesen NWOS-internen Laufzeitfehler und schlage eine gezielte Korrektur samt passenden Tests vor. " +
+                               "Führe nichts aus und ändere keine Dateien automatisch. " +
+                               $"Modul: {error.ModuleId}; Nachrichtentyp: {error.MessageType}; " +
+                               $"Ausnahme: {error.ExceptionType}; Meldung: {error.Message}";
+                    await ProposeChangesAsync(root, task, cancellationToken);
+                    _logger.LogInformation(
+                        "Cardinal hat den Laufzeitfehler von {Module} als prüfbaren Vorschlag bearbeitet.",
+                        error.ModuleId);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Cardinal konnte einen vorgemerkten Laufzeitfehler nicht bearbeiten.");
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
     }
 
     public Task<ModuleHealth> CheckHealthAsync(CancellationToken cancellationToken) =>
@@ -1310,4 +1476,5 @@ public sealed class CardinalCodingAssistantModule : IModule
     }
 
     private sealed record FileCandidate(string RelativePath, string Content, int Score);
+    private sealed record RuntimeError(string ModuleId, string MessageType, string ExceptionType, string Message);
 }
