@@ -35,7 +35,9 @@ Python-only core to `%LOCALAPPDATA%\Programs\NWOS-Portable`.
 The portable service accepts authenticated loopback IPC and exposes its
 responsive, German-language interface locally on `http://127.0.0.1:47632/`
 (Cardinal IPC remains on `127.0.0.1:47631`). The portable service is available for mobile browsers and independent Python
-clients. Its optional `NWOS-Portable-Desktop.exe` is only a compact status
+clients. The dashboard now displays System Center metrics and processes and
+offers an explicitly confirmed cleanup of top-level temporary files older than
+24 hours. Its optional `NWOS-Portable-Desktop.exe` is only a compact status
 window; it is not the full NWOS taskbar. The default Setup package instead
 bundles the full Windows Cardinal core and WPF taskbar in `Setup.exe`.
 Alice can now reversibly quarantine or restore files only inside its explicitly
@@ -44,8 +46,7 @@ browser only after a same-origin request and a separate user confirmation;
 restore never overwrites an existing file. They are never performed
 automatically by a scan. Cardinal IPC continues to hold quarantine and restore
 messages for user confirmation rather than executing them directly.
-The Python core does not yet start the WPF interface or host Alya, Marc, and
-Widgets.
+The Python core does not yet start the WPF interface.
 
 On Windows, the Python host can expose an opt-in compatibility endpoint for the
 existing `NWOS.Cardinal` named pipe by setting
@@ -55,6 +56,38 @@ keeps the normal permission checks. This is an integration path for migration
 work only: the Python host has not replaced the full Cardinal module set, and
 the default installer must continue to start the tested .NET host and taskbar.
 Do not run both hosts at once; they intentionally compete for the same pipe.
+The Python Cardinal now also implements the existing persistent clock-widget
+contract (`widget.listTypes`, `widget.list`, `widget.create`, `widget.move`,
+`widget.resize`, `widget.setEnabled`, `widget.remove`, and `widget.render`).
+Instances share the existing `%LOCALAPPDATA%\\NWOS\\widgets.json` format, so
+their configuration can be carried between runtimes.
+The portable host also implements the Desktop Shell Cardinal contract for icon
+visibility, Smart Boxes, and explicit local filename-index rebuild/search. Its
+icon and box state use the existing `icon-visibility.json` and `smartboxes.json`
+formats. The WPF taskbar/UI itself is still not ported, and the search index
+remains in memory and is only rebuilt on request.
+The portable host now also registers Alya: greetings, tone preferences,
+Cardinal-mediated security status reports, readiness, and chat messages follow
+the existing contract. Tone preferences share `settings.json`; the optional
+OpenAI chat uses the standard-library HTTPS client and requires `OPENAI_API_KEY`.
+External chat requests receive network scope only while that key is configured.
+Marc is now registered for the compatible folder-create, file-rename,
+folder-organization, application-launch, and optional chat messages. File
+actions retain Cardinal's `FILE_SYSTEM_WRITE` scope requirement and
+organization does not recurse or overwrite existing files. Application starts
+are queued for explicit same-origin confirmation in the local UI and expire
+after two minutes; they never execute directly from an IPC request. Marc's chat
+receives network scope only when the API key is configured. Marc can request
+closing only an active process it started itself; the local UI lists those
+processes and requires confirmation for each close request. It first asks the
+process to exit gracefully, then force-terminates it after a five-second
+timeout.
+The portable System Center module now reports CPU, memory, disk, and process
+status; lists processes with protected-system-process labels; performs
+non-recursive cleanup of old top-level temporary files; and implements the
+reversible current-user Windows Run-key manager. Cardinal still withholds
+`SYSTEM_CHANGE` from ordinary portable IPC callers; the local dashboard allows
+autostart changes only through its same-origin, explicit confirmation queue.
 
 An Android application is defined under `android/`. The installable debug APK
 embeds the portable Python/Cardinal host and opens its local responsive
@@ -72,10 +105,9 @@ The Python host supports Alice's read-only `alice.systemCheck`,
 `NWOS_ALICE_WATCHED_DIRECTORY` to the directory Alice may inspect; new findings
 are appended in the compatible JSON Lines format to
 `%LOCALAPPDATA%\NWOS\alice-audit-log.jsonl` on Windows. The scan does not modify
-or quarantine files. CPU utilization and detailed process entries are not yet
-provided by this portable implementation. Quarantine, restore, and manual scan
-operations are not triggered automatically; quarantine and restore are
-available in the local browser UI with explicit confirmation.
+or quarantine files. Quarantine, restore, and manual scan operations are not
+triggered automatically; quarantine and restore are available in the local
+browser UI with explicit confirmation.
 
 The portable Python core does not use .NET. The full Windows taskbar and
 Cardinal still use .NET internally, but their runtime is bundled with Setup so

@@ -9,12 +9,26 @@ import platform
 from pathlib import Path
 import webbrowser
 
-from .cardinal import EXTERNAL_CALLER_IDENTITY, ModuleRegistry, TaskRouter
+from .cardinal import (
+    EXTERNAL_CALLER_IDENTITY,
+    LOCAL_WEB_UI_IDENTITY,
+    ModuleRegistry,
+    TaskRouter,
+)
 from .contracts import ModuleMessage, PermissionScope
 from .ipc import CardinalIpcServer, external_caller_scopes
 from .alice import ALICE_MODULE_ID, AliceSystemCheck
+from .alya import (
+    MODULE_ID as ALYA_MODULE_ID,
+    AlyaModule,
+    ChatCompleter,
+    OpenAiChatClient,
+)
+from .marc import MODULE_ID as MARC_MODULE_ID, MarcModule
 from .web_ui import CardinalWebUi
 from .widgets import MODULE_ID as WIDGETS_MODULE_ID, WidgetsModule
+from .desktop_shell import MODULE_ID as DESKTOP_SHELL_MODULE_ID, DesktopShellModule
+from .system_center import MODULE_ID as SYSTEM_CENTER_MODULE_ID, SystemCenterModule
 
 
 PORTABLE_MODULE_ID = "nwos.portable"
@@ -27,6 +41,7 @@ def create_host(
     logger: logging.Logger | None = None,
     watched_directory: str | os.PathLike[str] | None = None,
     state_directory: str | os.PathLike[str] | None = None,
+    chat_client: ChatCompleter | None = None,
 ) -> CardinalIpcServer:
     registry = ModuleRegistry()
     effective_watched_directory = (
@@ -45,6 +60,10 @@ def create_host(
         logger=logger,
     )
     widgets = WidgetsModule(effective_state_directory)
+    desktop_shell = DesktopShellModule(effective_state_directory)
+    effective_chat_client = chat_client or OpenAiChatClient()
+    marc = MarcModule(chat_client=effective_chat_client)
+    api_key_configured = bool(os.environ.get("OPENAI_API_KEY", "").strip())
 
     def capture_status() -> dict[str, object]:
         return {
@@ -69,17 +88,86 @@ def create_host(
     registry.register(PORTABLE_MODULE_ID, handle_status, PermissionScope.NONE)
     registry.register(ALICE_MODULE_ID, alice.handle_message, PermissionScope.FILE_SYSTEM_READ)
     registry.register(WIDGETS_MODULE_ID, widgets.handle_message, PermissionScope.NONE)
+    registry.register(
+        DESKTOP_SHELL_MODULE_ID,
+        desktop_shell.handle_message,
+        PermissionScope.FILE_SYSTEM_READ | PermissionScope.FILE_SYSTEM_WRITE,
+    )
+    registry.register(
+        MARC_MODULE_ID,
+        marc.handle_message,
+        PermissionScope.FILE_SYSTEM_READ | PermissionScope.FILE_SYSTEM_WRITE,
+    )
     registry.grant_external_scope(
         EXTERNAL_CALLER_IDENTITY,
-        external_caller_scopes(api_key_configured=False) | PermissionScope.FILE_SYSTEM_READ,
+        external_caller_scopes(api_key_configured=api_key_configured)
+        | PermissionScope.PROCESS_CONTROL,
     )
-    server = CardinalIpcServer(TaskRouter(registry, logger), auth_secret, logger)
+    router = TaskRouter(registry, logger)
+
+    async def send_internal(message: ModuleMessage):
+        return await router.route(message)
+
+    async def request_application_close(process_id: int):
+        return await router.route(
+            ModuleMessage.create(
+                EXTERNAL_CALLER_IDENTITY,
+                MARC_MODULE_ID,
+                "marc.closeApp",
+                json.dumps({"processId": process_id}, separators=(",", ":")),
+                PermissionScope.NONE,
+            )
+        )
+
+    system_center = SystemCenterModule(
+        messenger=send_internal,
+        managed_processes=marc.list_managed_applications,
+    )
+    registry.register(
+        SYSTEM_CENTER_MODULE_ID,
+        system_center.handle_message,
+        PermissionScope.FILE_SYSTEM_READ
+        | PermissionScope.FILE_SYSTEM_WRITE
+        | PermissionScope.PROCESS_CONTROL
+        | PermissionScope.SYSTEM_CHANGE,
+    )
+    registry.grant_external_scope(
+        LOCAL_WEB_UI_IDENTITY,
+        PermissionScope.FILE_SYSTEM_READ
+        | PermissionScope.FILE_SYSTEM_WRITE
+        | PermissionScope.SYSTEM_CHANGE,
+    )
+
+    async def system_center_action(message_type: str, payload: dict[str, object]):
+        return await router.route(
+            ModuleMessage.create(
+                LOCAL_WEB_UI_IDENTITY,
+                SYSTEM_CENTER_MODULE_ID,
+                message_type,
+                json.dumps(payload, separators=(",", ":")),
+                PermissionScope.NONE,
+            )
+        )
+
+    alya = AlyaModule(
+        effective_state_directory,
+        messenger=send_internal,
+        chat_client=effective_chat_client,
+        started=True,
+    )
+    registry.register(ALYA_MODULE_ID, alya.handle_message, PermissionScope.FILE_SYSTEM_READ)
+    server = CardinalIpcServer(router, auth_secret, logger)
     server.shutdown_event = asyncio.Event()
     server.web_ui = CardinalWebUi(
         alice,
         capture_status(),
         logger,
         on_shutdown=server.shutdown_event.set,
+        pending_confirmations=router.list_pending_confirmations,
+        resolve_confirmation=router.resolve_confirmation,
+        managed_applications=marc.list_managed_applications,
+        request_application_close=request_application_close,
+        system_center_action=system_center_action,
     )
     return server
 

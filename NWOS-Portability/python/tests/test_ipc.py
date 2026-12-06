@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import secrets
+import tempfile
 import unittest
 
 from nwos_portable import (
@@ -19,7 +20,9 @@ from nwos_portable import (
     external_caller_scopes,
 )
 from nwos_portable.contracts import decode_frame, encode_frame, ModuleMessageResult
+from nwos_portable.desktop_shell import MODULE_ID as DESKTOP_SHELL_MODULE_ID, DesktopShellModule
 from nwos_portable.windows_pipe import DEFAULT_PIPE_NAME
+from nwos_portable.widgets import MODULE_ID as WIDGETS_MODULE_ID, WidgetsModule
 
 
 class CardinalIpcTests(unittest.IsolatedAsyncioTestCase):
@@ -171,6 +174,11 @@ class CardinalNamedPipeTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.registry.register("test.echo", handler)
+        self.state_directory = tempfile.TemporaryDirectory()
+        widgets = WidgetsModule(self.state_directory.name)
+        self.registry.register(WIDGETS_MODULE_ID, widgets.handle_message)
+        desktop_shell = DesktopShellModule(self.state_directory.name)
+        self.registry.register(DESKTOP_SHELL_MODULE_ID, desktop_shell.handle_message)
         logger = logging.getLogger(f"{__name__}.pipe")
         logger.addHandler(logging.NullHandler())
         logger.propagate = False
@@ -183,6 +191,7 @@ class CardinalNamedPipeTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self) -> None:
         await self.server.close()
+        self.state_directory.cleanup()
 
     async def test_round_trip_matches_dotnet_pipe_frame_and_replaces_source(self) -> None:
         loop = asyncio.get_running_loop()
@@ -218,6 +227,73 @@ class CardinalNamedPipeTests(unittest.IsolatedAsyncioTestCase):
     async def test_named_pipe_server_rejects_duplicate_start(self) -> None:
         with self.assertRaisesRegex(RuntimeError, "already running"):
             await self.server.start_named_pipe()
+
+    async def test_ported_widgets_module_is_reachable_over_the_dotnet_pipe_contract(self) -> None:
+        loop = asyncio.get_running_loop()
+        reader = asyncio.StreamReader()
+        protocol = asyncio.StreamReaderProtocol(reader)
+        transport, _ = await loop.create_pipe_connection(
+            lambda: protocol,
+            DEFAULT_PIPE_NAME,
+        )
+        writer = asyncio.StreamWriter(transport, protocol, reader, loop)
+        try:
+            request = ModuleMessage.create(
+                "untrusted.caller",
+                WIDGETS_MODULE_ID,
+                "widget.listTypes",
+                "{}",
+            )
+            writer.write(encode_frame(request.to_json()))
+            await writer.drain()
+
+            header = await asyncio.wait_for(reader.readexactly(4), timeout=1)
+            length = int.from_bytes(header, "little", signed=True)
+            payload = await asyncio.wait_for(reader.readexactly(length), timeout=1)
+            result = ModuleMessageResult.from_dict(json.loads(decode_frame(header + payload)))
+
+            self.assertEqual(ModuleMessageOutcome.DELIVERED, result.outcome)
+            self.assertEqual(WIDGETS_MODULE_ID, result.response.source_module_id)
+            self.assertEqual(
+                "nwos.widget.clock",
+                json.loads(result.response.payload_json)[0]["widgetTypeId"],
+            )
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    async def test_ported_desktop_shell_module_is_reachable_over_the_dotnet_pipe_contract(
+        self,
+    ) -> None:
+        loop = asyncio.get_running_loop()
+        reader = asyncio.StreamReader()
+        protocol = asyncio.StreamReaderProtocol(reader)
+        transport, _ = await loop.create_pipe_connection(
+            lambda: protocol,
+            DEFAULT_PIPE_NAME,
+        )
+        writer = asyncio.StreamWriter(transport, protocol, reader, loop)
+        try:
+            request = ModuleMessage.create(
+                "untrusted.caller",
+                DESKTOP_SHELL_MODULE_ID,
+                "icon.listStates",
+                "{}",
+            )
+            writer.write(encode_frame(request.to_json()))
+            await writer.drain()
+
+            header = await asyncio.wait_for(reader.readexactly(4), timeout=1)
+            length = int.from_bytes(header, "little", signed=True)
+            payload = await asyncio.wait_for(reader.readexactly(length), timeout=1)
+            result = ModuleMessageResult.from_dict(json.loads(decode_frame(header + payload)))
+
+            self.assertEqual(ModuleMessageOutcome.DELIVERED, result.outcome)
+            self.assertEqual(DESKTOP_SHELL_MODULE_ID, result.response.source_module_id)
+            self.assertEqual({}, json.loads(result.response.payload_json))
+        finally:
+            writer.close()
+            await writer.wait_closed()
 
 
 if __name__ == "__main__":

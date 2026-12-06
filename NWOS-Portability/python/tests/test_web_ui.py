@@ -65,6 +65,7 @@ class PortableWebUiTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("viewport", body.decode("utf-8"))
         self.assertIn("@media(max-width:680px)", body.decode("utf-8"))
         self.assertIn("handy", body.decode("utf-8").lower())
+        self.assertIn("System Center", body.decode("utf-8"))
         self.assertEqual("nosniff", headers["X-Content-Type-Options"])
         self.assertEqual("no-store", headers["Cache-Control"])
 
@@ -83,6 +84,19 @@ class PortableWebUiTests(unittest.IsolatedAsyncioTestCase):
         report = json.loads(check_body)
         self.assertEqual("double-extension-executable", report["security"]["findings"][0]["ruleId"])
         self.assertFalse(report["security"]["automaticChangesMade"])
+
+        status, _, system_status_body = await self.request(
+            f"GET /api/systemcenter/status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode("ascii")
+        )
+        self.assertEqual(200, status)
+        system_status = json.loads(system_status_body)
+        self.assertIsInstance(system_status["activeProcessCount"], int)
+
+        status, _, processes_body = await self.request(
+            f"GET /api/systemcenter/processes HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode("ascii")
+        )
+        self.assertEqual(200, status)
+        self.assertTrue(json.loads(processes_body))
 
     async def test_events_and_quarantine_are_exposed_as_read_views(self) -> None:
         _, port = self.host.web_ui.address
@@ -143,6 +157,35 @@ class PortableWebUiTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(json.loads(body)["restored"])
         self.assertEqual("sample", source.read_text(encoding="utf-8"))
 
+    async def test_autostart_change_waits_for_local_confirmation(self) -> None:
+        _, port = self.host.web_ui.address
+        origin = f"http://127.0.0.1:{port}"
+
+        status, body = await self.post(
+            "/api/systemcenter/autostart",
+            {"name": "NWOS-test-only", "isEnabled": False},
+            origin,
+        )
+        self.assertEqual(200, status)
+        request = json.loads(body)
+        self.assertEqual(2, request["outcome"])
+
+        status, _, pending_body = await self.request(
+            f"GET /api/confirmations HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode("ascii")
+        )
+        self.assertEqual(200, status)
+        pending = json.loads(pending_body)
+        self.assertEqual("systemcenter.setAutostartEnabled", pending[0]["action"])
+        self.assertEqual("NWOS-test-only", pending[0]["name"])
+
+        status, body = await self.post(
+            "/api/confirmations/resolve",
+            {"confirmationId": pending[0]["confirmationId"], "approved": False},
+            origin,
+        )
+        self.assertEqual(200, status)
+        self.assertEqual(1, json.loads(body)["outcome"])
+
     async def test_mutating_web_endpoints_require_same_origin_and_watched_path(self) -> None:
         _, port = self.host.web_ui.address
         source = Path(self.temporary_directory.name) / "watched" / "invoice.pdf.exe"
@@ -154,6 +197,13 @@ class PortableWebUiTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(403, status)
         self.assertTrue(source.exists())
+
+        status, _ = await self.post(
+            "/api/systemcenter/clean-temp",
+            {},
+            "http://attacker.example",
+        )
+        self.assertEqual(403, status)
 
         status, body = await self.post(
             "/api/alice/quarantine",

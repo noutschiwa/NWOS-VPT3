@@ -5,10 +5,11 @@ import ipaddress
 import json
 import logging
 import re
-from typing import Any, Callable
+from typing import Any, Awaitable, Callable
 from urllib.parse import urlsplit
 
 from .alice import AliceSystemCheck
+from .contracts import ModuleMessageOutcome, ModuleMessageResult
 
 
 DEFAULT_UI_HOST = "127.0.0.1"
@@ -38,6 +39,7 @@ main{width:min(1120px,100%);margin:0 auto;padding:clamp(1rem,4vw,2.4rem);padding
 .muted{color:#aab8cf}.status{display:flex;align-items:center;gap:.55rem;color:#9be2bd}.dot{width:.58rem;height:.58rem;border-radius:50%;background:#58d39a;box-shadow:0 0 1rem #58d39988}.error{color:#ffb6ac}.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.7rem}.stat{background:#0d1728;border:1px solid #253650;padding:.9rem;border-radius:.75rem;min-width:0}.stat strong{display:block;font-size:1.2rem;overflow-wrap:anywhere}.stat span{font-size:.78rem;color:#9eacc2}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font: .84rem/1.5 ui-monospace,Consolas,monospace;color:#c5d5ef;margin:.6rem 0 0}
 .findings{display:grid;gap:.65rem;list-style:none;padding:0;margin:.7rem 0}.finding{padding:.8rem;border-radius:.7rem;border:1px solid #573f3e;background:#261d25}.finding strong{display:block}.finding small{display:block;color:#aab8cf;margin-top:.25rem;overflow-wrap:anywhere}
+.confirmation{padding:.8rem 0;border-bottom:1px solid #293852;overflow-wrap:anywhere}.confirmation:last-child{border:0}
 .list{display:grid;gap:.45rem}.row{display:flex;justify-content:space-between;gap:1rem;padding:.7rem 0;border-bottom:1px solid #293852;overflow-wrap:anywhere}.row:last-child{border:0}
 footer{margin-top:1.5rem;color:#8292ad;font-size:.78rem;line-height:1.5}
 @media(max-width:680px){header{padding-top:max(.75rem,env(safe-area-inset-top))}.grid{grid-template-columns:1fr}.wide{grid-column:auto}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.badge{max-width:48vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
@@ -51,8 +53,13 @@ footer{margin-top:1.5rem;color:#8292ad;font-size:.78rem;line-height:1.5}
 <section class="intro"><h2>Dein System. Dein Überblick.</h2><p>Die neue NWOS-Oberfläche läuft lokal im Browser und spricht direkt mit dem migrierten Python-Kern. Der Diagnosebericht liest Systemdaten und prüft ausschließlich das ausdrücklich konfigurierte Alice-Verzeichnis.</p></section>
 <div class="grid">
 <section class="card"><h3>Cardinal-Kern</h3><div class="status" id="host-status"><span class="dot"></span><span>Verbinde …</span></div><div class="actions"><button class="button" id="refresh-status">Status aktualisieren</button></div><div id="host-details" class="muted" aria-live="polite"></div></section>
+<section class="card"><h3>System Center</h3><div id="system-center-status" class="muted">Systemdaten werden geladen …</div><div class="actions"><button class="button" id="refresh-system-center">Systemdaten aktualisieren</button><button class="button" id="clean-temp">Temp-Dateien bereinigen …</button></div><div id="system-center-result" class="muted" aria-live="polite"></div></section>
+<section class="card wide"><h3>Laufende Prozesse</h3><p class="muted">Geschützte Systemprozesse sind markiert. Diese Übersicht beendet keine Prozesse.</p><div id="system-center-processes" class="list muted" aria-live="polite">Noch nicht geladen.</div></section>
+<section class="card wide"><h3>Autostart · aktueller Windows-Benutzer</h3><p class="muted">Änderungen werden reversibel verschoben und erst nach Bestätigung angewendet.</p><div id="autostart-entries" class="list muted" aria-live="polite">Noch nicht geladen.</div></section>
 <section class="card"><h3>Alice · lokaler Systemcheck</h3><p class="muted">Nur lesende Diagnose. Alice verschiebt, löscht oder isoliert keine Dateien.</p><div class="actions"><button class="button primary" id="run-check">Systemcheck starten</button></div><div id="check-status" class="muted" aria-live="polite">Noch kein Bericht geladen.</div></section>
 <section class="card wide" id="report" hidden><h3>Systemübersicht</h3><div class="stats" id="stats"></div><h3 style="margin-top:1.2rem">Prüfergebnisse</h3><div id="security"></div><h3 style="margin-top:1.2rem">Warnungen und Hinweise</h3><ul id="warnings" class="muted"></ul></section>
+<section class="card wide"><h3>App-Start bestätigen</h3><p class="muted">Marc startet Anwendungen erst nach deiner ausdrücklichen Bestätigung. Anfragen laufen nach zwei Minuten ab.</p><div id="confirmations" class="list muted" aria-live="polite">Keine offenen Anfragen.</div></section>
+<section class="card wide"><h3>Von NWOS gestartete Apps</h3><p class="muted">Nur hier aufgeführte Prozesse können über Marc geschlossen werden. Jede Anfrage benötigt eine separate Bestätigung.</p><div id="applications" class="list muted" aria-live="polite">Noch nicht geladen.</div></section>
 <section class="card"><h3>Letzte Alice-Ereignisse</h3><div class="actions"><button class="button" id="refresh-events">Ereignisse laden</button></div><div id="events" class="list muted">Noch nicht geladen.</div></section>
 <section class="card"><h3>Quarantäneübersicht</h3><p class="muted">Isolierte Dateien können nach Bestätigung zurückverschoben werden.</p><div class="actions"><button class="button" id="refresh-quarantine">Einträge laden</button></div><div id="quarantine" class="list muted">Noch nicht geladen.</div></section>
 <section class="card wide"><h3>Datei ausdrücklich isolieren</h3><p class="muted">Nur Dateien im konfigurierten Alice-Verzeichnis. Die Datei wird reversibel verschoben und niemals gelöscht.</p><label for="quarantine-path">Vollständiger Dateipfad</label><input id="quarantine-path" type="text" autocomplete="off" spellcheck="false"><div class="actions"><button class="button" id="quarantine-selected">Datei isolieren …</button></div></section>
@@ -67,14 +74,22 @@ async function post(path,payload){const response=await fetch(path,{method:"POST"
 function showError(target,error){$(target).innerHTML=`<span class="error">${escapeHtml(error.message||String(error))}</span>`}
 function escapeHtml(value){const node=document.createElement("span");node.textContent=String(value);return node.innerHTML}
 async function refreshStatus(){const host=$("host-status"),details=$("host-details");try{const data=await api("/api/status");host.innerHTML='<span class="dot"></span><span>Python-Kern aktiv</span>';details.textContent=`Python ${data.pythonVersion} · ${data.operatingSystem} · ${data.architecture} · ${data.processorCount??"?"} CPU-Kerne`}catch(error){host.innerHTML=`<span class="error">${escapeHtml(error.message)}</span>`;details.textContent=""}}
+async function refreshSystemCenter(){const status=$("system-center-status"),processes=$("system-center-processes");try{const[data,items]=await Promise.all([api("/api/systemcenter/status"),api("/api/systemcenter/processes")]);status.textContent=`CPU ${data.cpuUsagePercent==null?"Nicht verfügbar":`${data.cpuUsagePercent}%`} · RAM ${prettyBytes(data.availableMemoryBytes)} frei / ${prettyBytes(data.totalMemoryBytes)} · ${data.activeProcessCount} Prozesse · ${(data.disks||[]).length} Datenträger`;processes.innerHTML=items.length?items.map(item=>`<div class="row"><span>${escapeHtml(item.name)}${item.isProtected?'<small class="muted" style="display:block">Geschützter Systemprozess</small>':""}</span><span class="muted">${escapeHtml(item.processId)} · ${prettyBytes(item.workingSetBytes)}</span></div>`).join(""):"Keine Prozesse gefunden."}catch(error){status.innerHTML=`<span class="error">${escapeHtml(error.message||String(error))}</span>`;processes.textContent="Prozessliste nicht verfügbar."}}
+async function refreshAutostart(){const target=$("autostart-entries");try{const items=await api("/api/systemcenter/autostart");target.innerHTML=items.length?items.map(item=>`<div class="row"><span>${escapeHtml(item.name)}<small class="muted" style="display:block;overflow-wrap:anywhere">${escapeHtml(item.commandLine)}</small></span><button class="button toggle-autostart" data-name="${escapeHtml(item.name)}" data-enabled="${item.isEnabled}">${item.isEnabled?"Deaktivieren …":"Aktivieren …"}</button></div>`).join(""):"Keine Autostart-Einträge gefunden.";target.querySelectorAll(".toggle-autostart").forEach(button=>button.addEventListener("click",()=>requestAutostartChange(button.dataset.name,button.dataset.enabled!=="true")))}catch(error){showError("autostart-entries",error)}}
+async function requestAutostartChange(name,isEnabled){try{const result=await post("/api/systemcenter/autostart",{name,isEnabled});$("system-center-result").textContent=result.reason||"Autostart-Änderung wartet auf Bestätigung.";await refreshConfirmations()}catch(error){showError("autostart-entries",error)}}
+async function cleanTemp(){if(!window.confirm("Nur Dateien direkt im Temp-Ordner, die älter als 24 Stunden sind, bereinigen?\n\nUnterordner und neuere Dateien bleiben unberührt."))return;try{const result=await post("/api/systemcenter/clean-temp",{});$("system-center-result").textContent=`${result.filesDeleted} Dateien entfernt · ${prettyBytes(result.bytesFreed)} freigegeben · ${result.skippedFiles.length} übersprungen.`}catch(error){showError("system-center-result",error)}}
 function stat(label,value){return`<div class="stat"><strong>${escapeHtml(value)}</strong><span>${escapeHtml(label)}</span></div>`}
 async function runCheck(){const button=$("run-check"),status=$("check-status");button.disabled=true;status.textContent="Diagnose läuft …";try{const report=await api("/api/alice/system-check"),system=report.system,security=report.security;$("stats").innerHTML=stat("Betriebssystem",system.osDescription)+stat("Prozessoren",system.processorCount??"Nicht verfügbar")+stat("Arbeitsspeicher",`${prettyBytes(system.availableMemoryBytes)} frei`)+stat("Datenträger",`${(system.volumes||[]).length} erkannt`)+stat("Geprüfte Dateien",security.scannedFiles)+stat("Erkennungen",security.findings.length);$("security").innerHTML=`<p>${escapeHtml(security.scanScope)}</p><ul class="findings">${security.findings.length?security.findings.map(item=>`<li class="finding"><strong>${escapeHtml(item.severity)} · ${escapeHtml(item.ruleId)}</strong><small>${escapeHtml(item.filePath)}</small><small>${escapeHtml(item.explanation)}</small></li>`).join(""):'<li>Keine passenden Dateinamen-Heuristiken gefunden.</li>'}</ul><p class="muted">${security.automaticChangesMade?"Aktion durchgeführt":"Keine automatischen Änderungen"} · Audit: ${security.auditLogUpdated?"aktualisiert":"nicht aktualisiert"}</p>`;$("warnings").innerHTML=(report.warnings||[]).map(item=>`<li>${escapeHtml(item)}</li>`).join("")||"<li>Keine Warnungen.</li>";$("report").hidden=false;status.textContent=`Bericht erstellt: ${new Date(report.capturedAt).toLocaleString()}`;await refreshEvents()}catch(error){status.innerHTML=`<span class="error">${escapeHtml(error.message||String(error))}</span>`}finally{button.disabled=false}}
 async function refreshEvents(){const target=$("events");try{const events=await api("/api/alice/events?count=20");target.innerHTML=events.length?events.map(item=>`<div class="row"><span>${escapeHtml(item.severity)} · ${escapeHtml(item.ruleId)}<small class="muted" style="display:block">${escapeHtml(item.filePath)}</small></span><time>${escapeHtml(item.detectedAt)}</time></div>`).join(""):"Keine Ereignisse protokolliert."}catch(error){showError("events",error)}}
 async function refreshQuarantine(){const target=$("quarantine");try{const items=await api("/api/alice/quarantine");const rows=Object.entries(items);target.innerHTML=rows.length?rows.map(([id,path])=>`<div class="row"><span>${escapeHtml(id)}<small class="muted" style="display:block">${escapeHtml(path)}</small><button class="button restore-file" data-id="${escapeHtml(id)}">Wiederherstellen …</button></span></div>`).join(""):"Keine Quarantäneeinträge.";target.querySelectorAll(".restore-file").forEach(button=>button.addEventListener("click",()=>restoreFile(button.dataset.id,items[button.dataset.id])))}catch(error){showError("quarantine",error)}}
 async function quarantineSelected(){const filePath=$("quarantine-path").value.trim();if(!filePath){showError("check-status",new Error("Bitte zuerst einen vollständigen Dateipfad eingeben."));return}if(!window.confirm(`Diese Datei wirklich reversibel isolieren?\n\n${filePath}`))return;try{await post("/api/alice/quarantine",{filePath});$("quarantine-path").value="";$("check-status").textContent="Datei wurde in die Quarantäne verschoben.";await refreshQuarantine()}catch(error){showError("check-status",error)}}
 async function restoreFile(quarantineId,filePath){if(!window.confirm(`Diese Datei an ihren ursprünglichen Speicherort zurückverschieben?\n\n${filePath}`))return;try{await post("/api/alice/restore",{quarantineId});await refreshQuarantine();$("check-status").textContent="Datei wurde wiederhergestellt."}catch(error){showError("quarantine",error)}}
+async function refreshConfirmations(){const target=$("confirmations");try{const items=await api("/api/confirmations");target.innerHTML=items.length?items.map(item=>{const launch=item.action==="marc.launchApp",autostart=item.action==="systemcenter.setAutostartEnabled";const title=launch?"Anwendung starten":autostart?"Autostart ändern":"Prozess schließen";const detail=launch?`${escapeHtml(item.executablePath)}${item.arguments?`\nArgumente: ${escapeHtml(item.arguments)}`:""}`:autostart?`${escapeHtml(item.name)} · ${item.isEnabled==="True"?"aktivieren":"deaktivieren"}`:`Prozess-ID: ${escapeHtml(item.processId)}`;const approveLabel=launch?"Jetzt starten":autostart?"Änderung anwenden":"Jetzt schließen";return`<div class="confirmation"><strong>${title}</strong><pre>${detail}</pre><div class="actions"><button class="button primary approve-action" data-action="${escapeHtml(item.action)}" data-id="${escapeHtml(item.confirmationId)}">${approveLabel}</button><button class="button deny-action" data-id="${escapeHtml(item.confirmationId)}">Ablehnen</button></div></div>`}).join(""):"Keine offenen Anfragen.";target.querySelectorAll(".approve-action").forEach(button=>button.addEventListener("click",()=>resolveConfirmation(button.dataset.id,true,button.dataset.action)));target.querySelectorAll(".deny-action").forEach(button=>button.addEventListener("click",()=>resolveConfirmation(button.dataset.id,false,button.dataset.action)))}catch(error){showError("confirmations",error)}}
+async function refreshApplications(){const target=$("applications");try{const items=await api("/api/marc/applications");target.innerHTML=items.length?items.map(item=>`<div class="row"><span>${escapeHtml(item.executablePath)}<small class="muted" style="display:block">Prozess-ID: ${escapeHtml(item.processId)}</small></span><button class="button close-application" data-id="${escapeHtml(item.processId)}">Schließen anfragen …</button></div>`).join(""):"Keine aktiven, von NWOS gestarteten Apps.";target.querySelectorAll(".close-application").forEach(button=>button.addEventListener("click",()=>requestApplicationClose(button.dataset.id)))}catch(error){showError("applications",error)}}
+async function requestApplicationClose(processId){if(!window.confirm(`Das Schließen dieser von NWOS gestarteten App anfragen?\n\nProzess-ID: ${processId}`))return;try{const result=await post("/api/marc/close",{processId:Number(processId)});$("check-status").textContent=result.reason||"Schließanfrage wurde erstellt.";await refreshConfirmations()}catch(error){showError("applications",error)}}
+async function resolveConfirmation(confirmationId,approved,action){const launch=action==="marc.launchApp",autostart=action==="systemcenter.setAutostartEnabled";const prompt=launch?"Diese Anwendung jetzt starten?\n\nPrüfe Pfad und Argumente vor der Freigabe.":autostart?"Diese Autostart-Änderung ausführen?":"Diesen Prozess nach Prüfung schließen?\n\nNicht gespeicherte Daten können verloren gehen.";if(approved&&!window.confirm(prompt))return;try{const result=await post("/api/confirmations/resolve",{confirmationId,approved});$("check-status").textContent=result.outcome===0?(launch?"Anwendung wurde gestartet.":autostart?"Autostart-Einstellung wurde geändert.":"Prozessaktion wurde ausgeführt."):result.reason||"Anfrage wurde abgelehnt.";await refreshConfirmations();if(autostart)await refreshAutostart()}catch(error){showError("confirmations",error);await refreshConfirmations()}}
 function showDevice(){const width=window.innerWidth,coarse=matchMedia("(pointer: coarse)").matches;const name=width<=600&&coarse?"Handy":width<=900&&coarse?"Tablet":width<=900?"Kompakt":coarse?"Touch-PC":"Desktop";$("device").textContent=`${name} · Python`}
-$("refresh-status").addEventListener("click",refreshStatus);$("run-check").addEventListener("click",runCheck);$("refresh-events").addEventListener("click",refreshEvents);$("refresh-quarantine").addEventListener("click",refreshQuarantine);$("quarantine-selected").addEventListener("click",quarantineSelected);window.addEventListener("resize",showDevice);showDevice();refreshStatus();
+$("refresh-status").addEventListener("click",refreshStatus);$("refresh-system-center").addEventListener("click",refreshSystemCenter);$("clean-temp").addEventListener("click",cleanTemp);$("run-check").addEventListener("click",runCheck);$("refresh-events").addEventListener("click",refreshEvents);$("refresh-quarantine").addEventListener("click",refreshQuarantine);$("quarantine-selected").addEventListener("click",quarantineSelected);window.addEventListener("resize",showDevice);showDevice();refreshStatus();refreshSystemCenter();refreshAutostart();refreshConfirmations();refreshApplications();window.setInterval(()=>{refreshConfirmations();refreshApplications()},3000);
 </script>
 </body>
 </html>
@@ -88,11 +103,25 @@ class CardinalWebUi:
         host_status: dict[str, Any],
         logger: logging.Logger | None = None,
         on_shutdown: Callable[[], None] | None = None,
+        pending_confirmations: Callable[[], list[dict[str, str]]] | None = None,
+        resolve_confirmation: Callable[
+            [str, bool], Awaitable[ModuleMessageResult]
+        ] | None = None,
+        managed_applications: Callable[[], list[dict[str, str]]] | None = None,
+        request_application_close: Callable[[int], Awaitable[ModuleMessageResult]] | None = None,
+        system_center_action: Callable[
+            [str, dict[str, Any]], Awaitable[ModuleMessageResult]
+        ] | None = None,
     ) -> None:
         self._alice = alice
         self._host_status = host_status
         self._logger = logger or logging.getLogger(__name__)
         self._on_shutdown = on_shutdown
+        self._pending_confirmations = pending_confirmations or (lambda: [])
+        self._resolve_confirmation = resolve_confirmation
+        self._managed_applications = managed_applications or (lambda: [])
+        self._request_application_close = request_application_close
+        self._system_center_action = system_center_action
         self._server: asyncio.AbstractServer | None = None
 
     async def start(self, host: str = DEFAULT_UI_HOST, port: int = DEFAULT_UI_PORT) -> None:
@@ -127,6 +156,30 @@ class CardinalWebUi:
         server, self._server = self._server, None
         server.close()
         await server.wait_closed()
+
+    async def _run_system_center_action(
+        self,
+        writer: asyncio.StreamWriter,
+        message_type: str,
+        payload: dict[str, Any],
+    ) -> Any | None:
+        if self._system_center_action is None:
+            await self._respond_json(
+                writer,
+                503,
+                {"error": "System Center ist nicht verfügbar"},
+            )
+            return None
+        result = await self._system_center_action(message_type, payload)
+        if result.outcome != ModuleMessageOutcome.DELIVERED or result.response is None:
+            status = 403 if result.outcome == ModuleMessageOutcome.DENIED else 503
+            await self._respond_json(
+                writer,
+                status,
+                {"error": result.reason or "System Center konnte die Anfrage nicht ausführen"},
+            )
+            return None
+        return json.loads(result.response.payload_json)
 
     async def _handle_client(
         self,
@@ -184,12 +237,16 @@ class CardinalWebUi:
                     "/api/alice/quarantine",
                     "/api/alice/restore",
                     "/api/shutdown",
+                    "/api/confirmations/resolve",
+                    "/api/marc/close",
+                    "/api/systemcenter/clean-temp",
+                    "/api/systemcenter/autostart",
                 }:
                     await self._respond(
                         writer,
                         405,
                         "application/json; charset=utf-8",
-                        b'{"error":"POST is only supported for explicit Alice actions"}',
+                        b'{"error":"POST is only supported for explicit local actions"}',
                         extra_headers={"Allow": "GET"},
                     )
                     return
@@ -233,6 +290,100 @@ class CardinalWebUi:
                         200,
                         {"restored": True, "quarantineId": quarantine_id},
                     )
+                elif route.path == "/api/confirmations/resolve":
+                    confirmation_id = payload.get("confirmationId")
+                    approved = payload.get("approved")
+                    if not isinstance(confirmation_id, str) or not confirmation_id:
+                        await self._respond_json(
+                            writer, 400, {"error": "confirmationId is required"}
+                        )
+                        return
+                    if type(approved) is not bool:
+                        await self._respond_json(
+                            writer, 400, {"error": "approved must be true or false"}
+                        )
+                        return
+                    if self._resolve_confirmation is None:
+                        await self._respond_json(
+                            writer,
+                            503,
+                            {"error": "Process confirmations are unavailable"},
+                        )
+                        return
+                    result = await self._resolve_confirmation(confirmation_id, approved)
+                    await self._respond_json(
+                        writer,
+                        200,
+                        {
+                            "outcome": int(result.outcome),
+                            "reason": result.reason,
+                        },
+                    )
+                elif route.path == "/api/marc/close":
+                    process_id = payload.get("processId")
+                    if type(process_id) is not int or process_id <= 0:
+                        await self._respond_json(
+                            writer, 400, {"error": "processId muss eine positive Ganzzahl sein"}
+                        )
+                        return
+                    if self._request_application_close is None:
+                        await self._respond_json(
+                            writer, 503, {"error": "Marc-Prozesssteuerung ist nicht verfügbar"}
+                        )
+                        return
+                    result = await self._request_application_close(process_id)
+                    await self._respond_json(
+                        writer,
+                        200,
+                        {"outcome": int(result.outcome), "reason": result.reason},
+                    )
+                elif route.path == "/api/systemcenter/clean-temp":
+                    if payload:
+                        await self._respond_json(
+                            writer, 400, {"error": "This action does not accept parameters"}
+                        )
+                        return
+                    result = await self._run_system_center_action(
+                        writer,
+                        "systemcenter.cleanTemp",
+                        {"minAgeHours": 24},
+                    )
+                    if result is None:
+                        return
+                    await self._respond_json(writer, 200, result)
+                elif route.path == "/api/systemcenter/autostart":
+                    name = payload.get("name")
+                    enabled = payload.get("isEnabled")
+                    if not isinstance(name, str) or not name.strip():
+                        await self._respond_json(writer, 400, {"error": "name is required"})
+                        return
+                    if type(enabled) is not bool:
+                        await self._respond_json(writer, 400, {"error": "isEnabled must be a boolean"})
+                        return
+                    if self._system_center_action is None:
+                        await self._respond_json(
+                            writer, 503, {"error": "System Center ist nicht verfügbar"}
+                        )
+                        return
+                    result = await self._system_center_action(
+                        "systemcenter.setAutostartEnabled",
+                        {"name": name, "isEnabled": enabled},
+                    )
+                    if result.outcome not in {
+                        ModuleMessageOutcome.PENDING_USER_CONFIRMATION,
+                        ModuleMessageOutcome.DELIVERED,
+                    }:
+                        await self._respond_json(
+                            writer,
+                            403 if result.outcome == ModuleMessageOutcome.DENIED else 503,
+                            {"error": result.reason or "Autostart-Änderung fehlgeschlagen"},
+                        )
+                        return
+                    await self._respond_json(
+                        writer,
+                        200,
+                        {"outcome": int(result.outcome), "reason": result.reason},
+                    )
                 else:
                     if self._on_shutdown is None:
                         await self._respond_json(writer, 503, {"error": "Service shutdown is unavailable"})
@@ -261,8 +412,29 @@ class CardinalWebUi:
             elif route.path == "/api/alice/quarantine":
                 entries = await asyncio.to_thread(self._alice.list_quarantined)
                 await self._respond_json(writer, 200, entries)
+            elif route.path == "/api/confirmations":
+                await self._respond_json(writer, 200, self._pending_confirmations())
+            elif route.path == "/api/marc/applications":
+                await self._respond_json(writer, 200, self._managed_applications())
+            elif route.path in {
+                "/api/systemcenter/status",
+                "/api/systemcenter/processes",
+                "/api/systemcenter/autostart",
+            }:
+                message_type = {
+                    "/api/systemcenter/status": "systemcenter.getStatus",
+                    "/api/systemcenter/processes": "systemcenter.listProcesses",
+                    "/api/systemcenter/autostart": "systemcenter.listAutostart",
+                }[route.path]
+                result = await self._run_system_center_action(writer, message_type, {})
+                if result is None:
+                    return
+                await self._respond_json(writer, 200, result)
             else:
                 await self._respond(writer, 404, "application/json; charset=utf-8", b'{"error":"Not found"}')
+        except KeyError as exc:
+            message = str(exc.args[0]) if exc.args else "Not found"
+            await self._respond_json(writer, 404, {"error": message})
         except FileNotFoundError as exc:
             await self._respond_json(writer, 404, {"error": str(exc)})
         except FileExistsError as exc:

@@ -2,13 +2,23 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+import json
 import logging
+from pathlib import Path
+import time
 from typing import Awaitable, Callable
+from uuid import uuid4
 
-from .contracts import ModuleMessage, ModuleMessageOutcome, ModuleMessageResult, PermissionScope
+from .contracts import (
+    ModuleMessage,
+    ModuleMessageOutcome,
+    ModuleMessageResult,
+    PermissionScope,
+)
 
 
 EXTERNAL_CALLER_IDENTITY = "NWOS.ExternalCaller"
+LOCAL_WEB_UI_IDENTITY = "NWOS.LocalWebUi"
 MessageHandler = Callable[[ModuleMessage], Awaitable[ModuleMessage | None]]
 
 
@@ -65,6 +75,15 @@ class TaskRouter:
     """Checks message scopes before dispatching to a registered module."""
 
     _MODULES_DENIED_GENERAL_NETWORK = frozenset({"nwos.marc"})
+    _MAX_PENDING_CONFIRMATIONS = 16
+    _CONFIRMATION_TTL_SECONDS = 120
+    _CONFIRMATION_MESSAGE_TYPES = frozenset(
+        {
+            "marc.launchApp",
+            "marc.closeApp",
+            "systemcenter.setAutostartEnabled",
+        }
+    )
     _MINIMUM_SCOPES = {
         "alya.chat": PermissionScope.NETWORK_GENERAL,
         "alice.chat": PermissionScope.NETWORK_GENERAL,
@@ -96,7 +115,11 @@ class TaskRouter:
         "marc.organizeFolder": PermissionScope.FILE_SYSTEM_WRITE,
         "marc.launchApp": PermissionScope.PROCESS_CONTROL,
         "marc.closeApp": PermissionScope.PROCESS_CONTROL,
-        "systemcenter.closeProcess": PermissionScope.PROCESS_CONTROL,
+        "systemcenter.getStatus": PermissionScope.FILE_SYSTEM_READ,
+        "systemcenter.listProcesses": PermissionScope.FILE_SYSTEM_READ,
+        "systemcenter.listAutostart": PermissionScope.FILE_SYSTEM_READ,
+        "systemcenter.cleanTemp": PermissionScope.FILE_SYSTEM_WRITE,
+        "systemcenter.optimize": PermissionScope.FILE_SYSTEM_WRITE,
         "systemcenter.setAutostartEnabled": PermissionScope.SYSTEM_CHANGE,
         "systemcenter.cleanTemp": PermissionScope.FILE_SYSTEM_WRITE,
         "systemcenter.optimize": PermissionScope.FILE_SYSTEM_WRITE,
@@ -106,6 +129,7 @@ class TaskRouter:
         self._registry = registry
         self._logger = logger or logging.getLogger(__name__)
         self._module_locks: dict[str, asyncio.Lock] = {}
+        self._pending_confirmations: dict[str, tuple[ModuleMessage, float]] = {}
 
     async def route(self, message: ModuleMessage) -> ModuleMessageResult:
         required_scope = message.required_scope | self._MINIMUM_SCOPES.get(
@@ -116,6 +140,8 @@ class TaskRouter:
             self._log_decision(message, required_scope, decision)
             return ModuleMessageResult(ModuleMessageOutcome.DENIED, None, decision.reason)
         if decision.requires_user_confirmation:
+            if message.message_type in self._CONFIRMATION_MESSAGE_TYPES:
+                return self._queue_confirmation(message)
             self._log_decision(message, required_scope, decision)
             return ModuleMessageResult(
                 ModuleMessageOutcome.PENDING_USER_CONFIRMATION,
@@ -123,6 +149,167 @@ class TaskRouter:
                 "Wartet auf Nutzerbestätigung.",
             )
 
+        return await self._dispatch(message)
+
+    def list_pending_confirmations(self) -> list[dict[str, str]]:
+        self._expire_pending_confirmations()
+        entries: list[dict[str, str]] = []
+        for confirmation_id, (message, _) in self._pending_confirmations.items():
+            try:
+                payload = json.loads(message.payload_json)
+            except json.JSONDecodeError:
+                payload = {}
+            if message.message_type == "marc.launchApp":
+                entries.append(
+                    {
+                        "confirmationId": confirmation_id,
+                        "action": "marc.launchApp",
+                        "executablePath": payload.get("executablePath", ""),
+                        "arguments": payload.get("arguments", ""),
+                    }
+                )
+            elif message.message_type == "marc.closeApp":
+                entries.append(
+                    {
+                        "confirmationId": confirmation_id,
+                        "action": "marc.closeApp",
+                        "processId": str(payload.get("processId", "")),
+                    }
+                )
+            elif message.message_type == "systemcenter.setAutostartEnabled":
+                entries.append(
+                    {
+                        "confirmationId": confirmation_id,
+                        "action": "systemcenter.setAutostartEnabled",
+                        "name": str(payload.get("name", "")),
+                        "isEnabled": str(payload.get("isEnabled", "")),
+                    }
+                )
+        return entries
+
+    async def resolve_confirmation(
+        self,
+        confirmation_id: str,
+        approved: bool,
+    ) -> ModuleMessageResult:
+        if not isinstance(confirmation_id, str) or not confirmation_id:
+            raise ValueError("confirmationId muss eine nicht-leere Zeichenkette sein.")
+        if type(approved) is not bool:
+            raise ValueError("approved muss true oder false sein.")
+        self._expire_pending_confirmations()
+        pending = self._pending_confirmations.pop(confirmation_id, None)
+        if pending is None:
+            raise KeyError("Bestätigung nicht gefunden oder abgelaufen.")
+
+        message, _ = pending
+        required_scope = message.required_scope | self._MINIMUM_SCOPES.get(
+            message.message_type, PermissionScope.NONE
+        )
+        decision = self._evaluate(message, required_scope)
+        if not decision.allowed:
+            return ModuleMessageResult(
+                ModuleMessageOutcome.DENIED,
+                None,
+                f"Berechtigung wurde vor der Bestätigung entzogen: {decision.reason}",
+            )
+        if not approved:
+            self._logger.info("Nutzer hat geschützte Aktion %s abgelehnt.", message.message_id)
+            return ModuleMessageResult(
+                ModuleMessageOutcome.DENIED,
+                None,
+                "Geschützte Aktion wurde vom Nutzer abgelehnt.",
+            )
+        return await self._dispatch(message)
+
+    def _queue_confirmation(self, message: ModuleMessage) -> ModuleMessageResult:
+        try:
+            payload = json.loads(message.payload_json)
+        except json.JSONDecodeError:
+            return ModuleMessageResult(
+                ModuleMessageOutcome.DENIED,
+                None,
+                "Ungültiges JSON in der Bestätigungsanfrage.",
+            )
+        if (
+            not isinstance(payload, dict)
+            or len(message.payload_json) > 16_384
+            or message.target_module_id
+            not in {"nwos.marc", "nwos.systemcenter"}
+        ):
+            return ModuleMessageResult(
+                ModuleMessageOutcome.DENIED,
+                None,
+                "Ungültige Bestätigungsanfrage.",
+            )
+        if message.message_type == "marc.launchApp":
+            valid_payload = (
+                message.source_module_id == EXTERNAL_CALLER_IDENTITY
+                and message.target_module_id == "nwos.marc"
+                and set(payload).issubset({"executablePath", "arguments"})
+                and isinstance(payload.get("executablePath"), str)
+                and bool(payload["executablePath"].strip())
+                and Path(payload["executablePath"]).is_absolute()
+                and isinstance(payload.get("arguments", ""), str)
+                and len(payload.get("arguments", "")) <= 4_096
+            )
+        elif message.message_type == "marc.closeApp":
+            valid_payload = (
+                message.source_module_id
+                in {EXTERNAL_CALLER_IDENTITY, "nwos.systemcenter"}
+                and message.target_module_id == "nwos.marc"
+                and set(payload) == {"processId"}
+                and type(payload.get("processId")) is int
+                and payload["processId"] > 0
+            )
+        else:
+            valid_payload = (
+                message.source_module_id
+                in {EXTERNAL_CALLER_IDENTITY, LOCAL_WEB_UI_IDENTITY}
+                and message.target_module_id == "nwos.systemcenter"
+                and set(payload) == {"name", "isEnabled"}
+                and isinstance(payload.get("name"), str)
+                and bool(payload["name"].strip())
+                and type(payload.get("isEnabled")) is bool
+            )
+        if not valid_payload:
+            return ModuleMessageResult(
+                ModuleMessageOutcome.DENIED,
+                None,
+                "Ungültige Bestätigungsanfrage.",
+            )
+        self._expire_pending_confirmations()
+        if len(self._pending_confirmations) >= self._MAX_PENDING_CONFIRMATIONS:
+            return ModuleMessageResult(
+                ModuleMessageOutcome.MODULE_FAILURE,
+                None,
+                "Zu viele offene Bestätigungen. Bitte später erneut versuchen.",
+            )
+        confirmation_id = uuid4().hex
+        self._pending_confirmations[confirmation_id] = (
+            message,
+            time.monotonic() + self._CONFIRMATION_TTL_SECONDS,
+        )
+        self._logger.info(
+            "Aktion %s wartet auf ausdrückliche Nutzerbestätigung.",
+            message.message_id,
+        )
+        return ModuleMessageResult(
+            ModuleMessageOutcome.PENDING_USER_CONFIRMATION,
+            None,
+            f"Wartet auf Nutzerbestätigung: {confirmation_id}",
+        )
+
+    def _expire_pending_confirmations(self) -> None:
+        now = time.monotonic()
+        expired = [
+            confirmation_id
+            for confirmation_id, (_, expires_at) in self._pending_confirmations.items()
+            if expires_at <= now
+        ]
+        for confirmation_id in expired:
+            del self._pending_confirmations[confirmation_id]
+
+    async def _dispatch(self, message: ModuleMessage) -> ModuleMessageResult:
         handler = self._registry.get_handler(message.target_module_id)
         if handler is None:
             reason = f"Zielmodul '{message.target_module_id}' ist nicht aktiv."

@@ -36,6 +36,40 @@ class TaskRouterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ModuleMessageOutcome.DENIED, result.outcome)
         self.assertIn("FILE_SYSTEM_READ", result.reason)
 
+    async def test_widget_mutations_require_write_scope_even_when_sender_omits_it(self) -> None:
+        registry = ModuleRegistry()
+        registry.grant_external_scope("nwos.desktop", PermissionScope.NONE)
+        registry.register("nwos.widgets", lambda _: asyncio.sleep(0))
+
+        result = await TaskRouter(registry, self.logger).route(
+            message(
+                source="nwos.desktop",
+                target="nwos.widgets",
+                kind="widget.remove",
+                scope=PermissionScope.NONE,
+            )
+        )
+
+        self.assertEqual(ModuleMessageOutcome.DENIED, result.outcome)
+        self.assertIn("FILE_SYSTEM_WRITE", result.reason)
+
+    async def test_desktop_shell_mutations_require_write_scope(self) -> None:
+        registry = ModuleRegistry()
+        registry.grant_external_scope("nwos.desktop", PermissionScope.NONE)
+        registry.register("nwos.desktopshell", lambda _: asyncio.sleep(0))
+
+        result = await TaskRouter(registry, self.logger).route(
+            message(
+                source="nwos.desktop",
+                target="nwos.desktopshell",
+                kind="icon.toggleVisibility",
+                scope=PermissionScope.NONE,
+            )
+        )
+
+        self.assertEqual(ModuleMessageOutcome.DENIED, result.outcome)
+        self.assertIn("FILE_SYSTEM_WRITE", result.reason)
+
     async def test_dispatches_and_returns_handler_response(self) -> None:
         registry = ModuleRegistry()
         registry.grant_external_scope("nwos.desktop", PermissionScope.FILE_SYSTEM_READ)

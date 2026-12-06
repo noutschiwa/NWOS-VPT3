@@ -14,6 +14,11 @@ from .ipc_auth import default_secret_path, load_or_create_secret
 from .host import create_host
 from .quarantine import QuarantineService
 from .web_ui import CardinalWebUi
+from .widgets import WidgetsModule
+from .desktop_shell import DesktopShellModule
+from .alya import AlyaModule, OpenAiChatClient
+from .marc import MarcModule
+from .system_center import SystemCenterModule
 
 __all__ = [
     "DeviceFormFactor",
@@ -22,6 +27,12 @@ __all__ = [
     "CardinalIpcClient",
     "CardinalIpcServer",
     "CardinalWebUi",
+    "WidgetsModule",
+    "DesktopShellModule",
+    "AlyaModule",
+    "OpenAiChatClient",
+    "MarcModule",
+    "SystemCenterModule",
     "QuarantineService",
     "MAX_MESSAGE_BYTES",
     "ModuleMessage",

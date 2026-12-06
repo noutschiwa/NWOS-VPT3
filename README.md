@@ -12,6 +12,26 @@ Der portable Python/Cardinal-Kern stellt zusätzlich eine responsive lokale
 Browseroberfläche für PC, Laptop, Tablet und Handy bereit. Er kann bei Bedarf
 mit `Setup.exe --portable` separat installiert werden. Das langfristige Ziel
 eines eigenständigen NWOS-Betriebssystems ist noch nicht erreicht.
+Der Python-Kern enthält jetzt außerdem das persistente Cardinal-Uhr-Widget mit
+dem bestehenden NWOS-Nachrichtenvertrag sowie die Desktop-Shell-Cardinal-
+Funktionen für Icon-Sichtbarkeit, Smart Boxes und lokale Dateinamensuche.
+Alya ist ebenfalls portiert, einschließlich ihrer optionalen, per Scope
+geschützten OpenAI-Chat-Verbindung. Die komplette Taskleiste/WPF-Oberfläche und
+weitere Cardinal-Module sind weiterhin nicht portiert. Marc unterstützt im
+Python-Kern nun Ordnererstellung, Dateiumbenennung, Dateiorganisation und den
+optional konfigurierten Chat. App-Starts werden erst nach ausdrücklicher
+Bestätigung in der lokalen Oberfläche ausgeführt. Auch Schließen ist nur für
+aktive, von NWOS gestartete Apps möglich: Die lokale Oberfläche zeigt diese an
+und verlangt für jede Schließanfrage eine Bestätigung. Zuerst wird ein
+geordnetes Beenden versucht, nach fünf Sekunden folgt nötigenfalls das
+erzwungene Ende. Das Python-System Center liefert echte Prozess-, CPU-,
+Speicher- und Datenträgerdaten und bereinigt ausschließlich alte Dateien direkt
+im Temp-Ordner, nicht rekursiv. Autostart-Einträge des aktuellen Windows-
+Benutzers lassen sich reversibel verwalten; Änderungen sind auf die lokale
+Oberfläche mit ausdrücklicher Bestätigung beschränkt. Gewöhnliche Portable-IPC
+erhält dafür keinen `SYSTEM_CHANGE`-Scope. Die responsive lokale Oberfläche
+zeigt Prozess- und Systemdaten und verlangt vor der Temp-Bereinigung eine
+explizite Bestätigung.
 Als Migrationsschritt kann der Python-Kern unter Windows mit
 `NWOS_ENABLE_WINDOWS_NAMED_PIPE=1` den bestehenden Cardinal-Pipe-Vertrag
 bereitstellen. Das ist derzeit nur für Integrationstests gedacht: der Python-
