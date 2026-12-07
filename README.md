@@ -131,6 +131,22 @@ Die Taskleiste fährt ein, wenn der Mauszeiger sie verlässt, und erscheint wied
 
 Für die KI-Chats von Alya, Alice, Marc und Cardinal `OPENAI_API_KEY` als Benutzer- oder Systemumgebungsvariable setzen und NWOS neu starten; alle verwenden denselben konfigurierten Schlüssel. Optional kann `OPENAI_MODEL` gesetzt werden; Standard ist `gpt-4o-mini`. Den API-Key nicht in Quellcode, Konfigurationsdateien oder Commits speichern. Chatnachrichten werden zur Verarbeitung an die OpenAI-API gesendet; abhängig vom OpenAI-Konto können Kosten entstehen. Cardinal sendet zur Codeaufgabe ausgewählte NWOS-Dateiausschnitte und die Aufgabenbeschreibung an die API. Alices Systemcheck läuft lokal und überträgt seinen Bericht nicht an den KI-Anbieter. Ohne API-Key bleiben lokale Alice-Funktionen wie Ereignisse und Sicherheits-Scan verfügbar.
 
+### Lokale KI ohne OpenAI-Key
+
+NWOS unterstützt lokale KI mit Ollama. Bei der Windows-Installation kann Ollama zusammen mit einem Modell automatisch eingerichtet werden:
+
+```bat
+NWOS-Setup.bat --with-local-ai
+```
+
+Das interaktive Setup fragt, ob Ollama und das Modell `llama3.2` eingerichtet werden sollen. Dafür lädt es den offiziellen Ollama-Installer und das Modell herunter; zusammen benötigen sie mehrere GB und mindestens 8 GB freien Speicher. Der Installer wird anhand der Release-Prüfsumme validiert und eine vorhandene digitale Signatur geprüft. Ollama wird nicht in `Setup.exe` eingebettet, damit der NWOS-Download nicht um mehrere GB anwächst. Für unbeaufsichtigte Installationen kann `NWOS-Setup.bat --with-local-ai` die Installation direkt auswählen; `--without-local-ai` überspringt die Rückfrage. Ein anderes Modell kann angegeben werden: `NWOS-Setup.bat --with-local-ai --local-ai-model qwen2.5-coder:7b`. Für Offline-Installationen können `OllamaSetup.exe` und die zugehörige `sha256sum.txt` neben `Setup.exe` liegen oder mit `--ollama-installer C:\Pfad\OllamaSetup.exe` angegeben werden.
+
+Nach erfolgreichem Modelltest aktiviert das Setup `NWOS_AI_PROVIDER=local` und `NWOS_LOCAL_AI_MODEL` für den aktuellen Windows-Benutzer und startet NWOS. Standardmäßig wird `llama3.2` unter `http://127.0.0.1:11434/v1/chat/completions` angesprochen; mit `NWOS_LOCAL_AI_URL` kann ein anderer lokaler OpenAI-kompatibler Endpunkt festgelegt werden. Externe Hosts, Zugangsdaten in der URL und HTTP-Weiterleitungen werden abgelehnt. Im lokalen Modus wird kein API-Key gesendet oder benötigt. Chats und Cardinals ausgewählte Quelltexte gehen an den lokalen Modellserver auf diesem Gerät. Modell-Download und Aktualisierung benötigen Internet; die Inferenz kann danach offline erfolgen. Auf langsameren oder speicherarmen Geräten kann sie deutlich langsamer sein. Verwende nur einen lokalen Server mit lokal laufendem Modell; ein eigener Weiterleitungsdienst könnte Inhalte trotz Loopback-Verbindung an Dritte senden.
+
+Alya prüft im lokalen Modus beim Start und beim Öffnen des Chats über Ollamas `/api/tags`, ob Ollama erreichbar und das ausgewählte Modell installiert ist. Falls nicht, zeigt sie einen Hinweis mit dem fehlenden Schritt, etwa Ollama zu starten oder `ollama pull llama3.2` auszuführen. Diese Prüfung blockiert den Chat-Start höchstens drei Sekunden.
+
+Ohne `NWOS_AI_PROVIDER=local` bleibt OpenAI der Standard und benötigt weiterhin `OPENAI_API_KEY`. Für die Rückkehr zu OpenAI `setx NWOS_AI_PROVIDER openai` ausführen und NWOS neu starten.
+
 ## 4. Legacy-Funktionsumfang
 
 ### Desktop-Shell und Taskleiste

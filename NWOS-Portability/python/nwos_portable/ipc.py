@@ -7,7 +7,7 @@ import ipaddress
 import json
 import logging
 import secrets
-from typing import Any
+from typing import Any, Awaitable, Callable
 from dataclasses import replace
 
 from .cardinal import EXTERNAL_CALLER_IDENTITY, TaskRouter
@@ -56,6 +56,7 @@ class CardinalIpcServer:
         max_concurrent_clients: int = MAX_CONCURRENT_CLIENTS,
         auth_timeout: float = DEFAULT_AUTH_TIMEOUT,
         request_timeout: float = DEFAULT_SERVER_REQUEST_TIMEOUT,
+        startup_callback: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         if type(max_concurrent_clients) is not int or max_concurrent_clients < 1:
             raise ValueError("max_concurrent_clients must be a positive integer")
@@ -69,6 +70,7 @@ class CardinalIpcServer:
         self._client_slots = asyncio.Semaphore(max_concurrent_clients)
         self._auth_timeout = auth_timeout
         self._request_timeout = request_timeout
+        self._startup_callback = startup_callback
         self._server: asyncio.AbstractServer | None = None
         self._named_pipe_server: CardinalNamedPipeServer | None = None
         self.web_ui: Any | None = None
@@ -89,6 +91,9 @@ class CardinalIpcServer:
             raise ValueError("port must be an integer between 0 and 65535")
         if self._server is not None:
             raise RuntimeError("IPC server is already running")
+        if self._startup_callback is not None:
+            await self._startup_callback()
+            self._startup_callback = None
         self._server = await asyncio.start_server(
             self._handle_client,
             host=host,

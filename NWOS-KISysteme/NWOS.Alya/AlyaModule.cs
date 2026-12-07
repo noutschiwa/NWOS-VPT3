@@ -30,6 +30,7 @@ public sealed class AlyaModule : IModule
     private readonly StatusReportBuilder _statusReportBuilder;
 
     private bool _started;
+    private string? _localAiStatusMessage;
 
     public AlyaModule(
         SettingsStore settings,
@@ -41,10 +42,10 @@ public sealed class AlyaModule : IModule
         _statusReportBuilder = new StatusReportBuilder(messenger, ModuleId);
     }
 
-    public Task StartAsync(CancellationToken cancellationToken)
+    public async Task StartAsync(CancellationToken cancellationToken)
     {
         _started = true;
-        return Task.CompletedTask;
+        _localAiStatusMessage = await _chatClient.CheckLocalAvailabilityAsync(cancellationToken);
     }
 
     public Task StopAsync(CancellationToken cancellationToken)
@@ -62,12 +63,7 @@ public sealed class AlyaModule : IModule
         {
             "alya.greet" => new { text = _greetingBuilder.BuildGreeting(CurrentTone()) },
             "alya.statusReport" => await _statusReportBuilder.BuildAsync(cancellationToken),
-            "chat.status" => new
-            {
-                status = _started ? "ready" : "not_started",
-                moduleId = ModuleId,
-                displayName = DisplayName,
-            },
+            "chat.status" => await GetChatStatusAsync(cancellationToken),
             "alya.setTone" => HandleSetTone(message.PayloadJson),
             "alya.getTone" => new { tone = CurrentTone().ToString() },
             "alya.chat" => new
@@ -89,6 +85,18 @@ public sealed class AlyaModule : IModule
             TargetModuleId = message.SourceModuleId,
             MessageType = $"{message.MessageType}.result",
             PayloadJson = JsonSerializer.Serialize(result, NwosJson.ResponseOptions),
+        };
+    }
+
+    private async Task<object> GetChatStatusAsync(CancellationToken cancellationToken)
+    {
+        _localAiStatusMessage = await _chatClient.CheckLocalAvailabilityAsync(cancellationToken);
+        return new
+        {
+            status = _started ? "ready" : "not_started",
+            moduleId = ModuleId,
+            displayName = DisplayName,
+            localAiMessage = _localAiStatusMessage,
         };
     }
 

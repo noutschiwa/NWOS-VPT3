@@ -47,8 +47,7 @@ public partial class SmartBoxWindow : Window
             }
         }
 
-        var alpha = (byte)Math.Round(viewModel.Opacity * byte.MaxValue);
-        color.A = alpha;
+        color.A = (byte)Math.Round(viewModel.Opacity * byte.MaxValue);
         BoxBorder.Background = new SolidColorBrush(color);
     }
 
@@ -73,64 +72,6 @@ public partial class SmartBoxWindow : Window
                     MessageBoxButton.OK,
                     MessageBoxImage.Warning);
             }
-
-            private async void UnlockButton_Click(object sender, RoutedEventArgs e)
-            {
-                if (DataContext is not BoxViewModel viewModel)
-                {
-                    return;
-                }
-
-                try
-                {
-                    var items = await _unlockBox(viewModel.BoxId, UnlockPasswordBox.Password);
-                    UnlockPasswordBox.Clear();
-                    if (items is null)
-                    {
-                        MessageBox.Show(
-                            this,
-                            "Die Box konnte nicht entsperrt werden. Prüfe das Passwort oder warte nach zu vielen Fehlversuchen.",
-                            "NWOS Box",
-                            MessageBoxButton.OK,
-                            MessageBoxImage.Warning);
-                        return;
-                    }
-
-                    viewModel.Items.Clear();
-                    foreach (var item in items)
-                    {
-                        viewModel.Items.Add(new BoxItemViewModel(item));
-                    }
-                    viewModel.IsLocked = false;
-                }
-                catch (Exception error)
-                {
-                    UnlockPasswordBox.Clear();
-                    MessageBox.Show(
-                        this,
-                        $"Die Box konnte nicht entsperrt werden.\n\n{error.Message}",
-                        "NWOS Box",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Error);
-                }
-            }
-
-            private async void LockButton_Click(object sender, RoutedEventArgs e)
-            {
-                if (DataContext is not BoxViewModel viewModel || !await _lockBox(viewModel.BoxId))
-                {
-                    MessageBox.Show(
-                        this,
-                        "Die Box konnte nicht gesperrt werden.",
-                        "NWOS Box",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Warning);
-                    return;
-                }
-
-                viewModel.Items.Clear();
-                viewModel.IsLocked = true;
-            }
         }
         catch (Exception error)
         {
@@ -138,6 +79,81 @@ public partial class SmartBoxWindow : Window
             MessageBox.Show(
                 this,
                 $"Der Box-Zustand konnte nicht gespeichert werden.\n\n{error.Message}",
+                "NWOS Box",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
+    }
+
+    private async void UnlockButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not BoxViewModel viewModel)
+        {
+            return;
+        }
+
+        try
+        {
+            var items = await _unlockBox(viewModel.BoxId, UnlockPasswordBox.Password);
+            UnlockPasswordBox.Clear();
+            if (items is null)
+            {
+                MessageBox.Show(
+                    this,
+                    "Die Box konnte nicht entsperrt werden. Prüfe das Passwort oder warte nach zu vielen Fehlversuchen.",
+                    "NWOS Box",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                return;
+            }
+
+            viewModel.Items.Clear();
+            foreach (var item in items)
+            {
+                viewModel.Items.Add(new BoxItemViewModel(item));
+            }
+            viewModel.IsLocked = false;
+        }
+        catch (Exception error)
+        {
+            UnlockPasswordBox.Clear();
+            MessageBox.Show(
+                this,
+                $"Die Box konnte nicht entsperrt werden.\n\n{error.Message}",
+                "NWOS Box",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
+    }
+
+    private async void LockButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not BoxViewModel viewModel)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!await _lockBox(viewModel.BoxId))
+            {
+                MessageBox.Show(
+                    this,
+                    "Die Box konnte nicht gesperrt werden.",
+                    "NWOS Box",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                return;
+            }
+
+            viewModel.Items.Clear();
+            viewModel.IsLocked = true;
+        }
+        catch (Exception error)
+        {
+            MessageBox.Show(
+                this,
+                $"Die Box konnte nicht gesperrt werden.\n\n{error.Message}",
                 "NWOS Box",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);

@@ -11,6 +11,8 @@ import tempfile
 from typing import Sequence
 import zipfile
 
+from local_ai_installer import install_local_ai
+
 
 INSTALL_MARKER = "nwos-full-desktop.install.json"
 INSTALL_NAME = "NWOS Full Desktop"
@@ -166,6 +168,9 @@ def install(
     *,
     payload: Path | None = None,
     launch: bool = True,
+    with_local_ai: bool = False,
+    local_ai_model: str = "llama3.2",
+    ollama_installer: Path | None = None,
 ) -> Path:
     if os.name != "nt":
         raise OSError("The full NWOS desktop shell can only be installed on Windows")
@@ -194,6 +199,13 @@ def install(
         json.dumps({"name": INSTALL_NAME, "version": 1}, indent=2),
         encoding="utf-8",
     )
+    if with_local_ai:
+        try:
+            install_local_ai(local_ai_model, ollama_installer)
+        except (OSError, RuntimeError, ValueError) as error:
+            raise RuntimeError(
+                f"NWOS was installed, but local AI setup failed: {error}"
+            ) from error
     if launch:
         subprocess.Popen(
             ["cmd.exe", "/c", str(launcher)],
@@ -223,7 +235,35 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--uninstall", action="store_true")
     parser.add_argument("--launch", action="store_true")
     parser.add_argument("--no-launch", action="store_true")
+    local_ai_options = parser.add_mutually_exclusive_group()
+    local_ai_options.add_argument(
+        "--with-local-ai",
+        action="store_true",
+        help="Install Ollama, download a local model, and enable local AI (large download)",
+    )
+    local_ai_options.add_argument(
+        "--without-local-ai",
+        action="store_true",
+        help="Skip the local AI setup prompt",
+    )
+    parser.add_argument("--local-ai-model", default="llama3.2")
+    parser.add_argument(
+        "--ollama-installer",
+        type=Path,
+        default=None,
+        help="Use a local OllamaSetup.exe instead of downloading it",
+    )
     args = parser.parse_args(argv)
+    with_local_ai = args.with_local_ai
+    if (
+        not args.uninstall
+        and not args.with_local_ai
+        and not args.without_local_ai
+        and sys.stdin.isatty()
+    ):
+        print("Local AI downloads the Ollama installer and a model (several GB).")
+        answer = input("Install Ollama and enable local AI now? [y/N] ").strip().lower()
+        with_local_ai = answer in {"y", "yes", "j", "ja"}
     try:
         install_dir = args.install_dir or default_install_directory()
         if args.uninstall:
@@ -233,6 +273,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             installed = install(
                 install_dir,
                 launch=not args.no_launch,
+                with_local_ai=with_local_ai,
+                local_ai_model=args.local_ai_model,
+                ollama_installer=args.ollama_installer,
             )
             print(f"NWOS with its full taskbar was installed to {installed}")
             print("Its bundled Windows runtime avoids requiring .NET to be preinstalled.")

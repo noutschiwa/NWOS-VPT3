@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timezone
+import ipaddress
 import json
 import os
 from pathlib import Path
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, Awaitable, Callable, Protocol
 from uuid import uuid4
@@ -30,6 +32,46 @@ _MAX_MESSAGE_LENGTH = 4_000
 _MAX_CONVERSATION_LENGTH = 16_000
 _MAX_RESPONSE_BYTES = 1_048_576
 _VALID_TONES = {"sachlich": "Sachlich", "freundlich": "Freundlich"}
+_OPENAI_URL = "https://api.openai.com/v1/chat/completions"
+_DEFAULT_LOCAL_URL = "http://127.0.0.1:11434/v1/chat/completions"
+_DEFAULT_LOCAL_MODEL = "llama3.2"
+_LOCAL_TIMEOUT = 300.0
+
+
+def local_ai_enabled() -> bool:
+    provider = os.environ.get("NWOS_AI_PROVIDER", "").strip().lower()
+    if provider in {"", "openai"}:
+        return False
+    if provider == "local":
+        return True
+    raise RuntimeError(
+        f"Unbekannter NWOS_AI_PROVIDER {provider!r}. Erlaubt sind 'local' und 'openai'."
+    )
+
+
+def _require_loopback(url: str) -> None:
+    parsed = urllib.parse.urlsplit(url)
+    hostname = (parsed.hostname or "").lower()
+    try:
+        is_loopback = hostname == "localhost" or ipaddress.ip_address(hostname).is_loopback
+    except ValueError:
+        is_loopback = False
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not is_loopback
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.fragment
+    ):
+        raise RuntimeError(
+            "Lokale KI: Die URL muss ein HTTP(S)-Endpunkt auf diesem Rechner sein "
+            "(127.0.0.1, localhost oder ::1), ohne Zugangsdaten."
+        )
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, request, file_pointer, code, message, headers, new_url):
+        return None
 
 
 class ChatCompleter(Protocol):
@@ -46,25 +88,31 @@ class OpenAiChatClient:
         self,
         api_key: str | None = None,
         model: str | None = None,
-        timeout: float = 90.0,
+        timeout: float | None = None,
     ) -> None:
+        self._local = local_ai_enabled()
         self._api_key = (
             os.environ.get("OPENAI_API_KEY", "").strip()
             if api_key is None
             else api_key.strip()
         )
-        configured_model = (
-            os.environ.get("OPENAI_MODEL", "").strip()
-            if model is None
-            else model.strip()
-        )
-        self._model = configured_model or "gpt-4o-mini"
+        if self._local:
+            self._url = os.environ.get("NWOS_LOCAL_AI_URL", "").strip() or _DEFAULT_LOCAL_URL
+            configured_model = os.environ.get("NWOS_LOCAL_AI_MODEL", "").strip()
+            default_model = _DEFAULT_LOCAL_MODEL
+        else:
+            self._url = _OPENAI_URL
+            configured_model = os.environ.get("OPENAI_MODEL", "").strip()
+            default_model = "gpt-4o-mini"
+        self._model = (configured_model if model is None else model.strip()) or default_model
+        if timeout is None:
+            timeout = _LOCAL_TIMEOUT if self._local else 90.0
         if timeout <= 0:
             raise ValueError("timeout must be positive")
         self._timeout = timeout
 
     async def complete(self, system_prompt: str, messages: list[dict[str, str]]) -> str:
-        if not self._api_key:
+        if not self._local and not self._api_key:
             raise RuntimeError(
                 "OpenAI ist nicht konfiguriert. Setze OPENAI_API_KEY als "
                 "Benutzer- oder Systemumgebungsvariable und starte NWOS neu."
@@ -79,7 +127,6 @@ class OpenAiChatClient:
             > _MAX_CONVERSATION_LENGTH
         ):
             raise ValueError("Der Chat-Verlauf überschreitet das erlaubte Größenlimit.")
-
         payload = {
             "model": self._model,
             "messages": [
@@ -89,39 +136,118 @@ class OpenAiChatClient:
         }
         return await asyncio.to_thread(self._complete_sync, payload)
 
+    async def check_local_availability(self) -> str | None:
+        if not self._local:
+            return None
+        return await asyncio.to_thread(self._check_local_availability_sync)
+
+    def _check_local_availability_sync(self) -> str | None:
+        try:
+            _require_loopback(self._url)
+            endpoint = urllib.parse.urlsplit(self._url)
+            status_url = urllib.parse.urlunsplit(
+                (endpoint.scheme, endpoint.netloc, "/api/tags", "", "")
+            )
+            request = urllib.request.Request(status_url, method="GET")
+            opener = urllib.request.build_opener(
+                urllib.request.ProxyHandler({}),
+                _NoRedirectHandler,
+            )
+            with opener.open(request, timeout=3) as response:
+                if not 200 <= response.status < 300:
+                    return (
+                        f"Ollama antwortet unter {status_url} mit HTTP {response.status}. "
+                        "Bitte prüfe, ob Ollama läuft."
+                    )
+                response_body = response.read(_MAX_RESPONSE_BYTES + 1)
+            if len(response_body) > _MAX_RESPONSE_BYTES:
+                return "Ollama hat eine ungültig große Modellliste zurückgegeben."
+            document = json.loads(response_body)
+            models = document.get("models") if isinstance(document, dict) else None
+            if not isinstance(models, list):
+                return (
+                    "Ollama hat keine gültige Modellliste zurückgegeben. "
+                    "Bitte aktualisiere oder starte Ollama neu."
+                )
+            model_available = any(
+                isinstance(entry, dict)
+                and isinstance(entry.get("name"), str)
+                and (
+                    entry["name"].casefold() == self._model.casefold()
+                    or entry["name"].casefold().startswith(
+                        (self._model + ":").casefold()
+                    )
+                )
+                for entry in models
+            )
+            if model_available:
+                return None
+            return (
+                f"Ollama läuft, aber das Modell „{self._model}“ fehlt. "
+                f"Öffne PowerShell und führe `ollama pull {self._model}` aus."
+            )
+        except RuntimeError as error:
+            return str(error)
+        except (urllib.error.URLError, TimeoutError, OSError):
+            return (
+                "Ollama ist nicht erreichbar. Starte Ollama über das Startmenü "
+                "oder installiere es erneut. "
+                f"Erwarteter lokaler Endpunkt: {self._url}"
+            )
+        except (json.JSONDecodeError, TypeError, ValueError):
+            return "Ollama hat eine ungültige Modellliste zurückgegeben. Bitte starte Ollama neu."
+
     def _complete_sync(self, payload: dict[str, Any]) -> str:
+        label = "Lokale KI" if self._local else "OpenAI"
+        if self._local:
+            _require_loopback(self._url)
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         request = urllib.request.Request(
-            "https://api.openai.com/v1/chat/completions",
+            self._url,
             data=body,
             headers={
-                "Authorization": f"Bearer {self._api_key}",
+                **({"Authorization": f"Bearer {self._api_key}"} if not self._local else {}),
                 "Content-Type": "application/json",
             },
             method="POST",
         )
         try:
-            with urllib.request.urlopen(request, timeout=self._timeout) as response:
+            if self._local:
+                opener = urllib.request.build_opener(
+                    urllib.request.ProxyHandler({}),
+                    _NoRedirectHandler,
+                )
+                response_context = opener.open(request, timeout=self._timeout)
+            else:
+                response_context = urllib.request.urlopen(request, timeout=self._timeout)
+            with response_context as response:
                 response_body = response.read(_MAX_RESPONSE_BYTES + 1)
                 status_code = response.status
         except urllib.error.HTTPError as error:
             response_body = error.read(_MAX_RESPONSE_BYTES + 1)
             detail = self._limit_error_text(response_body.decode("utf-8", errors="replace"))
             raise RuntimeError(
-                f"OpenAI antwortete mit HTTP {error.code}: {detail}"
+                f"{label} antwortete mit HTTP {error.code}: {detail}"
+            ) from error
+        except urllib.error.URLError as error:
+            if not self._local:
+                raise
+            raise RuntimeError(
+                "Lokale KI nicht erreichbar. Läuft Ollama oder ein kompatibler lokaler "
+                f"KI-Server unter {self._url}, und ist das Modell '{self._model}' geladen?"
             ) from error
 
         if len(response_body) > _MAX_RESPONSE_BYTES:
-            raise ValueError("OpenAI-Antwort überschreitet das erlaubte Größenlimit.")
+            raise ValueError(f"{label}-Antwort überschreitet das erlaubte Größenlimit.")
         if not 200 <= status_code < 300:
-            raise RuntimeError(f"OpenAI antwortete mit HTTP {status_code}.")
+            raise RuntimeError(f"{label} antwortete mit HTTP {status_code}.")
         try:
             document = json.loads(response_body)
             content = document["choices"][0]["message"]["content"]
         except (json.JSONDecodeError, KeyError, IndexError, TypeError) as error:
-            raise ValueError("OpenAI-Antwort enthält keine Chat-Nachricht.") from error
+            raise ValueError(f"{label}-Antwort enthält keine Chat-Nachricht.") from error
         if not isinstance(content, str) or not content.strip():
-            raise ValueError("OpenAI-Antwort enthält keine Chat-Nachricht.")
+            raise ValueError(f"{label}-Antwort enthält keine Chat-Nachricht.")
         return content
 
     @staticmethod
@@ -146,9 +272,11 @@ class AlyaModule:
         self._messenger = messenger
         self._chat_client = chat_client or OpenAiChatClient()
         self._started = started
+        self._local_ai_message: str | None = None
 
     async def start(self) -> None:
         self._started = True
+        self._local_ai_message = await self._check_local_ai()
 
     async def stop(self) -> None:
         self._started = False
@@ -159,10 +287,12 @@ class AlyaModule:
         elif message.message_type == "alya.statusReport":
             result = await self._build_status_report()
         elif message.message_type == "chat.status":
+            self._local_ai_message = await self._check_local_ai()
             result = {
                 "status": "ready" if self._started else "not_started",
                 "moduleId": MODULE_ID,
                 "displayName": "Alya",
+                "localAiMessage": self._local_ai_message,
             }
         elif message.message_type == "alya.setTone":
             result = self._set_tone(message.payload_json)
@@ -187,6 +317,12 @@ class AlyaModule:
             required_scope=PermissionScope.NONE,
             created_at=datetime.now().astimezone(),
         )
+
+    async def _check_local_ai(self) -> str | None:
+        checker = getattr(self._chat_client, "check_local_availability", None)
+        if checker is None:
+            return None
+        return await checker()
 
     async def _build_status_report(self) -> dict[str, Any]:
         entries: list[dict[str, str]] = []

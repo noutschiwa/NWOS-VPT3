@@ -8,7 +8,8 @@
         MinHeight="460"
         WindowStartupLocation="CenterScreen"
         Background="#111827"
-        Foreground="#E5E7EB">
+        Foreground="#E5E7EB"
+        Loaded="AlyaChatWindow_Loaded">
     <Border Margin="12"
             Background="#E6192335"
             BorderBrush="#806AADE4"

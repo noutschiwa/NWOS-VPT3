@@ -161,15 +161,8 @@ public partial class NwosSettingsPanel : UserControl
         }
     }
 
-    private async void SaveBoxAppearance_Click(object sender, RoutedEventArgs e)
+    private async void SaveBoxPassword_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not FrameworkElement { DataContext: BoxAppearanceSettingsItem box })
-        {
-            return;
-        }
-
-        private async void SaveBoxPassword_Click(object sender, RoutedEventArgs e)
-        {
             if (!TryGetPasswordInput(sender, out var box, out var passwordBox))
             {
                 return;
@@ -276,6 +269,13 @@ public partial class NwosSettingsPanel : UserControl
             }
 
             return null;
+    }
+
+    private async void SaveBoxAppearance_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: BoxAppearanceSettingsItem box })
+        {
+            return;
         }
 
         var name = box.Name.Trim();

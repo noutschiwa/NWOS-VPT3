@@ -23,6 +23,7 @@ from .alya import (
     AlyaModule,
     ChatCompleter,
     OpenAiChatClient,
+    local_ai_enabled,
 )
 from .marc import MODULE_ID as MARC_MODULE_ID, MarcModule
 from .web_ui import CardinalWebUi
@@ -63,7 +64,7 @@ def create_host(
     desktop_shell = DesktopShellModule(effective_state_directory)
     effective_chat_client = chat_client or OpenAiChatClient()
     marc = MarcModule(chat_client=effective_chat_client)
-    api_key_configured = bool(os.environ.get("OPENAI_API_KEY", "").strip())
+    api_key_configured = bool(os.environ.get("OPENAI_API_KEY", "").strip()) or local_ai_enabled()
 
     def capture_status() -> dict[str, object]:
         return {
@@ -156,7 +157,12 @@ def create_host(
         started=True,
     )
     registry.register(ALYA_MODULE_ID, alya.handle_message, PermissionScope.FILE_SYSTEM_READ)
-    server = CardinalIpcServer(router, auth_secret, logger)
+    server = CardinalIpcServer(
+        router,
+        auth_secret,
+        logger,
+        startup_callback=alya.start,
+    )
     server.shutdown_event = asyncio.Event()
     server.web_ui = CardinalWebUi(
         alice,
