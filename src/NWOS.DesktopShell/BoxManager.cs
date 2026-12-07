@@ -54,7 +54,17 @@ public sealed class BoxManager
                 Height = record.Height,
                 PositionX = record.PositionX,
                 PositionY = record.PositionY,
+                Opacity = record.Opacity,
+                IsCollapsed = record.IsCollapsed,
+                TintColor = record.TintColor,
+                IconSize = record.IconSize,
             };
+            box.RestorePassword(
+                record.PasswordSalt,
+                record.PasswordHash,
+                record.PasswordIterations,
+                record.FailedPasswordAttempts,
+                record.PasswordLockoutUntilUtc);
 
             foreach (var item in record.Items)
             {
@@ -67,20 +77,49 @@ public sealed class BoxManager
 
     public async Task SaveAsync(CancellationToken cancellationToken)
     {
-        var records = _boxes.Values.Select(b => new BoxRecord(
-            b.BoxId, b.Name, b.DisplayMode, b.Width, b.Height, b.PositionX, b.PositionY, b.Items.ToList())).ToList();
+        var records = _boxes.Values.Select(b => new BoxRecord
+        {
+            BoxId = b.BoxId,
+            Name = b.Name,
+            DisplayMode = b.DisplayMode,
+            Width = b.Width,
+            Height = b.Height,
+            PositionX = b.PositionX,
+            PositionY = b.PositionY,
+            Opacity = b.Opacity,
+            IsCollapsed = b.IsCollapsed,
+            TintColor = b.TintColor,
+            IconSize = b.IconSize,
+            PasswordSalt = b.PasswordSaltBase64,
+            PasswordHash = b.PasswordHashBase64,
+            PasswordIterations = b.HasPassword ? SmartBox.PasswordIterations : 0,
+            FailedPasswordAttempts = b.FailedPasswordAttempts,
+            PasswordLockoutUntilUtc = b.PasswordLockoutUntilUtc,
+            Items = b.Items.ToList(),
+        }).ToList();
 
         await using var stream = File.Create(_storageFilePath);
         await JsonSerializer.SerializeAsync(stream, records, new JsonSerializerOptions { WriteIndented = true }, cancellationToken);
     }
 
-    private sealed record BoxRecord(
-        string BoxId,
-        string Name,
-        BoxDisplayMode DisplayMode,
-        int Width,
-        int Height,
-        int PositionX,
-        int PositionY,
-        List<BoxItem> Items);
+    private sealed record BoxRecord
+    {
+        public string BoxId { get; init; } = string.Empty;
+        public string Name { get; init; } = string.Empty;
+        public BoxDisplayMode DisplayMode { get; init; }
+        public int Width { get; init; }
+        public int Height { get; init; }
+        public int PositionX { get; init; }
+        public int PositionY { get; init; }
+        public double Opacity { get; init; } = SmartBox.DefaultOpacity;
+        public bool IsCollapsed { get; init; }
+        public string? TintColor { get; init; }
+        public int IconSize { get; init; } = SmartBox.DefaultIconSize;
+        public string? PasswordSalt { get; init; }
+        public string? PasswordHash { get; init; }
+        public int PasswordIterations { get; init; }
+        public int FailedPasswordAttempts { get; init; }
+        public DateTimeOffset? PasswordLockoutUntilUtc { get; init; }
+        public List<BoxItem> Items { get; init; } = new();
+    }
 }

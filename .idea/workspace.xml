@@ -6,17 +6,28 @@
   <component name="ChangeListManager">
     <list default="true" id="5c341bf9-257d-4a7e-b227-52c8c96c6602" name="Changes" comment="">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/NWOS-KISysteme/NWOS.Cardinal/CardinalCodingAssistantModule.cs" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-KISysteme/NWOS.Cardinal/CardinalCodingAssistantModule.cs" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/NWOS-KISysteme/NWOS.Cardinal/MessageScopePolicy.cs" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-KISysteme/NWOS.Cardinal/MessageScopePolicy.cs" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/NWOS-KISysteme/NWOS.Cardinal/TaskRouter.cs" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-KISysteme/NWOS.Cardinal/TaskRouter.cs" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/NWOS-KISysteme/NWOS.Marc/MarcModule.cs" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-KISysteme/NWOS.Marc/MarcModule.cs" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/NWOS-KISysteme/NWOS.AI/OpenAiChatClient.cs" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-KISysteme/NWOS.AI/OpenAiChatClient.cs" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/NWOS-KISysteme/NWOS.Alya/AlyaModule.cs" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-KISysteme/NWOS.Alya/AlyaModule.cs" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/NWOS-Portability/README.md" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-Portability/README.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/NWOS-Portability/python/install_full_desktop.py" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-Portability/python/install_full_desktop.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/NWOS-Portability/python/nwos_portable/__init__.py" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-Portability/python/nwos_portable/__init__.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/NWOS-Portability/python/nwos_portable/alya.py" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-Portability/python/nwos_portable/alya.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/NWOS-Portability/python/nwos_portable/host.py" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-Portability/python/nwos_portable/host.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/NWOS-Portability/python/nwos_portable/ipc.py" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-Portability/python/nwos_portable/ipc.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/NWOS-Portability/python/tests/test_alya.py" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-Portability/python/tests/test_alya.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/NWOS-Portability/python/tests/test_full_windows_installer.py" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-Portability/python/tests/test_full_windows_installer.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/NWOS-Portable-Desktop.exe" beforeDir="false" afterPath="$PROJECT_DIR$/NWOS-Portable-Desktop.exe" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/README.md" beforeDir="false" afterPath="$PROJECT_DIR$/README.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Setup.exe" beforeDir="false" afterPath="$PROJECT_DIR$/Setup.exe" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/NWOS.ConfigSetup/NWOS-Settings/NwosSettingsPanel.xaml.cs" beforeDir="false" afterPath="$PROJECT_DIR$/src/NWOS.ConfigSetup/NWOS-Settings/NwosSettingsPanel.xaml.cs" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/NWOS.DesktopShell.Ui/AlyaChatWindow.xaml" beforeDir="false" afterPath="$PROJECT_DIR$/src/NWOS.DesktopShell.Ui/AlyaChatWindow.xaml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/NWOS.DesktopShell.Ui/AlyaChatWindow.xaml.cs" beforeDir="false" afterPath="$PROJECT_DIR$/src/NWOS.DesktopShell.Ui/AlyaChatWindow.xaml.cs" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/NWOS.DesktopShell.Ui/MainWindow.xaml" beforeDir="false" afterPath="$PROJECT_DIR$/src/NWOS.DesktopShell.Ui/MainWindow.xaml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/NWOS.DesktopShell.Ui/MainWindow.xaml.cs" beforeDir="false" afterPath="$PROJECT_DIR$/src/NWOS.DesktopShell.Ui/MainWindow.xaml.cs" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/NWOS.DesktopShell.Ui/SmartBoxWindow.xaml.cs" beforeDir="false" afterPath="$PROJECT_DIR$/src/NWOS.DesktopShell.Ui/SmartBoxWindow.xaml.cs" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/NWOS.DesktopShell.Ui/ViewModels/WidgetViewModel.cs" beforeDir="false" afterPath="$PROJECT_DIR$/src/NWOS.DesktopShell.Ui/ViewModels/WidgetViewModel.cs" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/NWOS.Host/HostComposition.cs" beforeDir="false" afterPath="$PROJECT_DIR$/src/NWOS.Host/HostComposition.cs" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/tests/NWOS.Cardinal.Tests/CardinalCodingAssistantModuleTests.cs" beforeDir="false" afterPath="$PROJECT_DIR$/tests/NWOS.Cardinal.Tests/CardinalCodingAssistantModuleTests.cs" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/tests/NWOS.Cardinal.Tests/MessageScopePolicyTests.cs" beforeDir="false" afterPath="$PROJECT_DIR$/tests/NWOS.Cardinal.Tests/MessageScopePolicyTests.cs" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/tests/NWOS.Cardinal.Tests/TaskRouterTests.cs" beforeDir="false" afterPath="$PROJECT_DIR$/tests/NWOS.Cardinal.Tests/TaskRouterTests.cs" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/tests/NWOS.Marc.Tests/MarcModuleTests.cs" beforeDir="false" afterPath="$PROJECT_DIR$/tests/NWOS.Marc.Tests/MarcModuleTests.cs" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/tests/NWOS.Alya.Tests/AlyaModuleTests.cs" beforeDir="false" afterPath="$PROJECT_DIR$/tests/NWOS.Alya.Tests/AlyaModuleTests.cs" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -28,23 +39,23 @@
   </component>
   <component name="NextEditCompletionFeaturesState">
     <decayedCancelled>
-      <entry key="MS100" value="1.0" />
-      <entry key="MS500" value="1.0" />
-      <entry key="S2" value="1.0" />
-      <entry key="S5" value="1.000000000001254" />
-      <entry key="S10" value="1.0000046314553663" />
-      <entry key="S30" value="1.1843486264680794" />
-      <entry key="S60" value="4.083714746902011" />
-      <entry key="M2" value="14.161863033090421" />
-      <entry key="M5" value="33.390373919750736" />
-      <entry key="M10" value="48.87758392993913" />
-      <entry key="M15" value="62.16558337519911" />
-      <entry key="M30" value="98.49811292047505" />
-      <entry key="H1" value="143.5166839367491" />
-      <entry key="H2" value="181.46526436804822" />
-      <entry key="H4" value="206.5436005411147" />
-      <entry key="D1" value="231.49899526851277" />
-      <entry key="W1" value="236.20298512006656" />
+      <entry key="MS100" value="1.0002326175099365" />
+      <entry key="MS500" value="1.2245262436820008" />
+      <entry key="S2" value="2.604273777154541" />
+      <entry key="S5" value="4.579767884714315" />
+      <entry key="S10" value="6.1797157810849095" />
+      <entry key="S30" value="7.869182465935146" />
+      <entry key="S60" value="8.40607993498707" />
+      <entry key="M2" value="8.695501928249325" />
+      <entry key="M5" value="8.87753094765576" />
+      <entry key="M10" value="9.268963349513633" />
+      <entry key="M15" value="11.451815107721096" />
+      <entry key="M30" value="31.407850798152033" />
+      <entry key="H1" value="85.86867689404059" />
+      <entry key="H2" value="158.66472189475988" />
+      <entry key="H4" value="220.87457796604332" />
+      <entry key="D1" value="294.25805078381785" />
+      <entry key="W1" value="309.3941280585279" />
     </decayedCancelled>
     <decayedSelected>
       <entry key="MS100" value="0.0" />
@@ -66,23 +77,23 @@
       <entry key="W1" value="0.0" />
     </decayedSelected>
     <decayedShown>
-      <entry key="MS100" value="0.7900413118633771" />
-      <entry key="MS500" value="0.9539595505475581" />
-      <entry key="S2" value="0.9882856515007326" />
-      <entry key="S5" value="0.9952976898154049" />
-      <entry key="S10" value="0.9976507036103999" />
-      <entry key="S30" value="1.1835326212616275" />
-      <entry key="S60" value="4.083062999210694" />
-      <entry key="M2" value="14.161111271367238" />
-      <entry key="M5" value="33.38974574484309" />
-      <entry key="M10" value="48.87711236872734" />
-      <entry key="M15" value="62.16514254926455" />
-      <entry key="M30" value="98.49768191145854" />
-      <entry key="H1" value="143.5163265108199" />
-      <entry key="H2" value="181.46502405428146" />
-      <entry key="H4" value="206.54345978010673" />
-      <entry key="D1" value="231.4989683678232" />
-      <entry key="W1" value="236.202981184153" />
+      <entry key="MS100" value="0.939742818788045" />
+      <entry key="MS500" value="1.2096412323767423" />
+      <entry key="S2" value="2.596488533021359" />
+      <entry key="S5" value="4.5742590914521974" />
+      <entry key="S10" value="6.175981743104608" />
+      <entry key="S30" value="7.8675906297296745" />
+      <entry key="S60" value="8.405228646354619" />
+      <entry key="M2" value="8.695061341094176" />
+      <entry key="M5" value="8.877350942540023" />
+      <entry key="M10" value="9.268867207164577" />
+      <entry key="M15" value="11.451725894460129" />
+      <entry key="M30" value="31.407687623938305" />
+      <entry key="H1" value="85.868428883554" />
+      <entry key="H2" value="158.66448439392684" />
+      <entry key="H4" value="220.87441015263352" />
+      <entry key="D1" value="294.2580130948725" />
+      <entry key="W1" value="309.3941223868511" />
     </decayedShown>
   </component>
   <component name="ProjectColorInfo">{
@@ -94,22 +105,22 @@
     <option name="hideEmptyMiddlePackages" value="true" />
     <option name="showLibraryContents" value="true" />
   </component>
-  <component name="PropertiesComponent">{
-  &quot;keyToString&quot;: {
-    &quot;ModuleVcsDetector.initialDetectionPerformed&quot;: &quot;true&quot;,
-    &quot;RunOnceActivity.ShowReadmeOnStart&quot;: &quot;true&quot;,
-    &quot;RunOnceActivity.git.unshallow&quot;: &quot;true&quot;,
-    &quot;RunOnceActivity.typescript.service.memoryLimit.init&quot;: &quot;true&quot;,
-    &quot;git-widget-placeholder&quot;: &quot;main&quot;,
-    &quot;kotlin-language-version-configured&quot;: &quot;true&quot;,
-    &quot;last_opened_file_path&quot;: &quot;C:/NWOS/NWOS&quot;,
-    &quot;node.js.detected.package.eslint&quot;: &quot;true&quot;,
-    &quot;node.js.detected.package.tslint&quot;: &quot;true&quot;,
-    &quot;node.js.selected.package.eslint&quot;: &quot;(autodetect)&quot;,
-    &quot;node.js.selected.package.tslint&quot;: &quot;(autodetect)&quot;,
-    &quot;nodejs_package_manager_path&quot;: &quot;npm&quot;
+  <component name="PropertiesComponent"><![CDATA[{
+  "keyToString": {
+    "ModuleVcsDetector.initialDetectionPerformed": "true",
+    "RunOnceActivity.ShowReadmeOnStart": "true",
+    "RunOnceActivity.git.unshallow": "true",
+    "RunOnceActivity.typescript.service.memoryLimit.init": "true",
+    "git-widget-placeholder": "feature/smartbox-appearance-security",
+    "kotlin-language-version-configured": "true",
+    "last_opened_file_path": "C:/NWOS/NWOS",
+    "node.js.detected.package.eslint": "true",
+    "node.js.detected.package.tslint": "true",
+    "node.js.selected.package.eslint": "(autodetect)",
+    "node.js.selected.package.tslint": "(autodetect)",
+    "nodejs_package_manager_path": "npm"
   }
-}</component>
+}]]></component>
   <component name="SharedIndexes">
     <attachedChunks>
       <set>

@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -34,6 +35,17 @@ public partial class MasterFlyout : UserControl
     public Func<AllowedConsoleAction, Task>? ConsoleActionRequested { get; set; }
     public Func<string, bool>? ConsoleTextCommandRequested { get; set; }
     public Func<string, string, Task<string>>? ChatMessageRequested { get; set; }
+    public event Action? BoxAppearanceChanged;
+
+    public Func<string, object, Task<JsonDocument?>>? BoxMessageRequested
+    {
+        set => NwosSettingsPanel.BoxMessageRequested = value;
+    }
+
+    public Func<string?>? BoxMessageError
+    {
+        set => NwosSettingsPanel.BoxMessageError = value;
+    }
 
     private sealed record ConsoleEntry(string Sender, string Message);
 
@@ -43,6 +55,7 @@ public partial class MasterFlyout : UserControl
         CardinalConsoleMessagesControl.ItemsSource = _consoleMessages;
         NwosSettingsPanel.ConfigurationChanged += ApplyFlyoutSettings;
         NwosSettingsPanel.BackRequested += (_, _) => HideSettingsPanel();
+        NwosSettingsPanel.BoxAppearanceChanged += () => BoxAppearanceChanged?.Invoke();
     }
 
     private void MasterToggleButton_Click(object sender, RoutedEventArgs e)

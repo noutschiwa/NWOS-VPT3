@@ -1,11 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+import hashlib
+import hmac
 import json
+import math
 import os
 from pathlib import Path
+import re
+import secrets
 from typing import Any
 from uuid import uuid4
 
@@ -17,6 +23,21 @@ MODULE_ID = "nwos.desktopshell"
 
 _BOX_DISPLAY_MODES = {"hover": 0, "static": 1}
 _BOX_ITEM_KINDS = {"file": 0, "folder": 1, "shortcut": 2, "widget": 3}
+DEFAULT_OPACITY = 0.85
+MIN_OPACITY = 0.2
+MAX_OPACITY = 1.0
+DEFAULT_ICON_SIZE = 48
+MIN_ICON_SIZE = 16
+MAX_ICON_SIZE = 128
+MAX_NAME_LENGTH = 100
+_TINT_PATTERN = re.compile(r"#[0-9A-Fa-f]{6}")
+_PASSWORD_ITERATIONS = 600_000
+_PASSWORD_SALT_BYTES = 16
+_PASSWORD_HASH_BYTES = 32
+_PASSWORD_MIN_LENGTH = 8
+_PASSWORD_MAX_LENGTH = 128
+_MAX_FAILED_UNLOCKS = 5
+_UNLOCK_LOCKOUT_SECONDS = 30
 
 
 @dataclass(slots=True)
@@ -36,7 +57,55 @@ class SmartBox:
     height: int = 240
     position_x: int = 0
     position_y: int = 0
+    opacity: float = DEFAULT_OPACITY
+    is_collapsed: bool = False
+    tint_color: str | None = None
+    icon_size: int = DEFAULT_ICON_SIZE
     items: list[BoxItem] = field(default_factory=list)
+    password_salt: bytes | None = None
+    password_hash: bytes | None = None
+    failed_password_attempts: int = 0
+    password_lockout_until: datetime | None = None
+
+    @property
+    def has_password(self) -> bool:
+        return self.password_salt is not None and self.password_hash is not None
+
+    def set_password(self, password: str | None) -> None:
+        if password is None:
+            self.password_salt = None
+            self.password_hash = None
+            self.failed_password_attempts = 0
+            self.password_lockout_until = None
+            return
+        if not isinstance(password, str) or not _PASSWORD_MIN_LENGTH <= len(password) <= _PASSWORD_MAX_LENGTH:
+            raise ValueError(
+                f"Das Passwort muss {_PASSWORD_MIN_LENGTH} bis {_PASSWORD_MAX_LENGTH} Zeichen lang sein."
+            )
+        salt = secrets.token_bytes(_PASSWORD_SALT_BYTES)
+        password_hash = hashlib.pbkdf2_hmac(
+            "sha256",
+            password.encode("utf-8"),
+            salt,
+            _PASSWORD_ITERATIONS,
+            dklen=_PASSWORD_HASH_BYTES,
+        )
+        self.password_salt = salt
+        self.password_hash = password_hash
+        self.failed_password_attempts = 0
+        self.password_lockout_until = None
+
+    def verify_password(self, password: str) -> bool:
+        if not self.has_password:
+            return True
+        candidate = hashlib.pbkdf2_hmac(
+            "sha256",
+            password.encode("utf-8"),
+            self.password_salt,
+            _PASSWORD_ITERATIONS,
+            dklen=_PASSWORD_HASH_BYTES,
+        )
+        return hmac.compare_digest(candidate, self.password_hash)
 
 
 @dataclass(slots=True)
@@ -55,6 +124,7 @@ class DesktopShellModule:
         self._box_state_path = directory / "smartboxes.json"
         self._visibility_by_icon_id: dict[str, bool] = {}
         self._boxes: dict[str, SmartBox] = {}
+        self._unlocked_box_ids: set[str] = set()
         self._search_entries: list[SearchResult] = []
         self._lock = asyncio.Lock()
         self._loaded = False
@@ -75,18 +145,94 @@ class DesktopShellModule:
             elif message.message_type == "icon.listStates":
                 result = dict(self._visibility_by_icon_id)
             elif message.message_type == "box.create":
-                name = self._string(payload, "name")
+                name = self._string(payload, "name").strip()
+                if len(name) > 100:
+                    raise ValueError("name darf höchstens 100 Zeichen haben.")
                 box = SmartBox(uuid4().hex, name)
                 self._boxes[box.box_id] = box
                 result = self._describe_box(box)
                 self._save_boxes()
+            elif message.message_type == "box.update":
+                box = self._get_box(payload)
+                password_present = "password" in payload
+                password = payload.get("password")
+                if password_present:
+                    if password is not None and (
+                        not isinstance(password, str)
+                        or not _PASSWORD_MIN_LENGTH <= len(password) <= _PASSWORD_MAX_LENGTH
+                    ):
+                        raise ValueError(
+                            f"Das Passwort muss {_PASSWORD_MIN_LENGTH} bis {_PASSWORD_MAX_LENGTH} Zeichen lang sein."
+                        )
+                    if box.has_password and box.box_id not in self._unlocked_box_ids:
+                        raise ValueError("Die Box ist gesperrt. Entsperre sie zuerst.")
+                self._apply_box_update(box, payload)
+                if password_present:
+                    box.set_password(password)
+                    self._unlocked_box_ids.discard(box.box_id)
+                result = self._describe_box(box)
+                self._save_boxes()
+            elif message.message_type == "box.delete":
+                box = self._get_box(payload)
+                del self._boxes[box.box_id]
+                self._unlocked_box_ids.discard(box.box_id)
+                result = {"boxId": box.box_id, "deleted": True}
+                self._save_boxes()
+            elif message.message_type == "box.unlock":
+                box = self._get_box(payload)
+                password = payload.get("password")
+                if not isinstance(password, str) or len(password) > _PASSWORD_MAX_LENGTH:
+                    raise ValueError(
+                        f"password muss eine Zeichenkette mit höchstens {_PASSWORD_MAX_LENGTH} Zeichen sein."
+                    )
+                now = datetime.now(timezone.utc)
+                if box.password_lockout_until is not None and box.password_lockout_until > now:
+                    raise ValueError("Zu viele Fehlversuche. Bitte warte 30 Sekunden.")
+                if not box.has_password or box.verify_password(password):
+                    self._unlocked_box_ids.add(box.box_id)
+                    box.failed_password_attempts = 0
+                    box.password_lockout_until = None
+                    self._save_boxes()
+                    result = {"boxId": box.box_id, "unlocked": True}
+                else:
+                    box.failed_password_attempts += 1
+                    if box.failed_password_attempts >= _MAX_FAILED_UNLOCKS:
+                        box.failed_password_attempts = 0
+                        box.password_lockout_until = now + timedelta(
+                            seconds=_UNLOCK_LOCKOUT_SECONDS
+                        )
+                        self._save_boxes()
+                        raise ValueError("Zu viele Fehlversuche. Bitte warte 30 Sekunden.")
+                    self._save_boxes()
+                    raise ValueError("Das Passwort ist falsch.")
+            elif message.message_type == "box.lock":
+                box = self._get_box(payload)
+                self._unlocked_box_ids.discard(box.box_id)
+                result = {"boxId": box.box_id, "locked": box.has_password}
+            elif message.message_type == "box.removeItem":
+                box = self._get_box(payload)
+                self._ensure_box_unlocked(box)
+                item_id = self._string(payload, "itemId")
+                remaining = [item for item in box.items if item.item_id != item_id]
+                if len(remaining) == len(box.items):
+                    raise ValueError(
+                        f"Eintrag {item_id!r} existiert nicht in Box {box.box_id!r}."
+                    )
+                box.items[:] = remaining
+                result = {"boxId": box.box_id, "itemId": item_id, "removed": True}
+                self._save_boxes()
             elif message.message_type == "box.list":
                 result = [
-                    self._describe_box(box, include_items=True)
+                    self._describe_box(
+                        box,
+                        include_items=True,
+                        is_locked=box.has_password and box.box_id not in self._unlocked_box_ids,
+                    )
                     for box in self._boxes.values()
                 ]
             elif message.message_type == "box.addItem":
                 box = self._get_box(payload)
+                self._ensure_box_unlocked(box)
                 source_path = self._string(payload, "sourcePath")
                 kind = self._item_kind(payload.get("kind"))
                 item = BoxItem(uuid4().hex, source_path, kind, datetime.now(timezone.utc))
@@ -103,8 +249,11 @@ class DesktopShellModule:
                 result = [
                     self._describe_item(item)
                     for item in box.items
-                    if not query.strip()
-                    or query.casefold() in Path(item.source_path).name.casefold()
+                    if (not box.has_password or box.box_id in self._unlocked_box_ids)
+                    and (
+                        not query.strip()
+                        or query.casefold() in Path(item.source_path).name.casefold()
+                    )
                 ]
             elif message.message_type == "search.global":
                 query = payload.get("query", "")
@@ -180,7 +329,21 @@ class DesktopShellModule:
                 height=self._record_integer(record, "Height"),
                 position_x=self._record_integer(record, "PositionX"),
                 position_y=self._record_integer(record, "PositionY"),
+                opacity=record.get("Opacity", DEFAULT_OPACITY),
+                is_collapsed=record.get("IsCollapsed", False),
+                tint_color=record.get("TintColor"),
+                icon_size=record.get("IconSize", DEFAULT_ICON_SIZE),
+                password_salt=self._decode_password_part(record, "PasswordSalt", _PASSWORD_SALT_BYTES),
+                password_hash=self._decode_password_part(record, "PasswordHash", _PASSWORD_HASH_BYTES),
+                failed_password_attempts=self._record_password_failures(record),
+                password_lockout_until=self._record_lockout(record),
             )
+            has_salt = box.password_salt is not None
+            has_hash = box.password_hash is not None
+            if has_salt != has_hash:
+                raise ValueError("PasswordSalt und PasswordHash müssen gemeinsam vorhanden sein.")
+            if has_salt and record.get("PasswordIterations") != _PASSWORD_ITERATIONS:
+                raise ValueError("PasswordIterations enthält einen ungültigen Wert.")
             for item_data in items_data:
                 if not isinstance(item_data, dict):
                     raise ValueError("Ungültiger Box-Eintrag in Items.")
@@ -212,6 +375,21 @@ class DesktopShellModule:
                 "Height": box.height,
                 "PositionX": box.position_x,
                 "PositionY": box.position_y,
+                "Opacity": box.opacity,
+                "IsCollapsed": box.is_collapsed,
+                "TintColor": box.tint_color,
+                "IconSize": box.icon_size,
+                "PasswordSalt": base64.b64encode(box.password_salt).decode("ascii")
+                if box.password_salt is not None
+                else None,
+                "PasswordHash": base64.b64encode(box.password_hash).decode("ascii")
+                if box.password_hash is not None
+                else None,
+                "PasswordIterations": _PASSWORD_ITERATIONS if box.has_password else 0,
+                "FailedPasswordAttempts": box.failed_password_attempts,
+                "PasswordLockoutUntilUtc": box.password_lockout_until.isoformat()
+                if box.password_lockout_until is not None
+                else None,
                 "Items": [
                     {
                         "ItemId": item.item_id,
@@ -232,6 +410,10 @@ class DesktopShellModule:
             return self._boxes[box_id]
         except KeyError as error:
             raise ValueError(f"Box {box_id!r} existiert nicht.") from error
+
+    def _ensure_box_unlocked(self, box: SmartBox) -> None:
+        if box.has_password and box.box_id not in self._unlocked_box_ids:
+            raise PermissionError("Die Box ist gesperrt. Entsperre sie zuerst.")
 
     def _search(self, query: str) -> list[dict[str, Any]]:
         if not query.strip():
@@ -282,14 +464,27 @@ class DesktopShellModule:
         walk(root_directory)
         return entries
 
-    @staticmethod
-    def _describe_box(box: SmartBox, *, include_items: bool = False) -> dict[str, Any]:
+    def _describe_box(
+        self,
+        box: SmartBox,
+        *,
+        include_items: bool = False,
+        is_locked: bool | None = None,
+    ) -> dict[str, Any]:
+        if is_locked is None:
+            is_locked = box.has_password and box.box_id not in self._unlocked_box_ids
         result: dict[str, Any] = {
             "boxId": box.box_id,
             "name": box.name,
             "displayMode": box.display_mode,
             "width": box.width,
             "height": box.height,
+            "opacity": box.opacity,
+            "isCollapsed": box.is_collapsed,
+            "tintColor": box.tint_color,
+            "iconSize": box.icon_size,
+            "hasPassword": box.has_password,
+            "isLocked": is_locked,
         }
         if include_items:
             result["items"] = [
@@ -298,7 +493,7 @@ class DesktopShellModule:
                     "sourcePath": item.source_path,
                     "kind": item.kind,
                 }
-                for item in box.items
+                for item in (() if is_locked else box.items)
             ]
         return result
 
@@ -318,6 +513,80 @@ class DesktopShellModule:
             "displayName": result.display_name,
             "kind": result.kind,
         }
+
+    @staticmethod
+    def _valid_opacity(value: Any) -> bool:
+        return (
+            type(value) in (int, float)
+            and math.isfinite(value)
+            and MIN_OPACITY <= value <= MAX_OPACITY
+        )
+
+    @staticmethod
+    def _valid_icon_size(value: Any) -> bool:
+        return type(value) is int and MIN_ICON_SIZE <= value <= MAX_ICON_SIZE
+
+    @staticmethod
+    def _normalize_tint(value: Any) -> str | None:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError('tintColor muss "#RRGGBB" oder null sein.')
+        text = value.strip()
+        if not text:
+            return None
+        if not _TINT_PATTERN.fullmatch(text):
+            raise ValueError('tintColor muss "#RRGGBB" oder null sein.')
+        return text.upper()
+
+    @classmethod
+    def _apply_box_update(cls, box: SmartBox, payload: dict[str, Any]) -> None:
+        changes: dict[str, Any] = {}
+
+        if "name" in payload:
+            name = cls._string(payload, "name").strip()
+            if len(name) > MAX_NAME_LENGTH:
+                raise ValueError(f"name darf höchstens {MAX_NAME_LENGTH} Zeichen haben.")
+            changes["name"] = name
+
+        if "displayMode" in payload:
+            mode = payload["displayMode"]
+            if not isinstance(mode, str) or mode.casefold() not in _BOX_DISPLAY_MODES:
+                raise ValueError('displayMode muss "hover" oder "static" sein.')
+            changes["display_mode"] = _BOX_DISPLAY_MODES[mode.casefold()]
+
+        if "opacity" in payload:
+            opacity = payload["opacity"]
+            if not cls._valid_opacity(opacity):
+                raise ValueError(
+                    f"opacity muss eine Zahl von {MIN_OPACITY} bis {MAX_OPACITY} sein."
+                )
+            changes["opacity"] = float(opacity)
+
+        if "isCollapsed" in payload:
+            collapsed = payload["isCollapsed"]
+            if type(collapsed) is not bool:
+                raise ValueError("isCollapsed muss true oder false sein.")
+            changes["is_collapsed"] = collapsed
+
+        if "tintColor" in payload:
+            changes["tint_color"] = cls._normalize_tint(payload["tintColor"])
+
+        if "iconSize" in payload:
+            icon_size = payload["iconSize"]
+            if not cls._valid_icon_size(icon_size):
+                raise ValueError(
+                    f"iconSize muss eine ganze Zahl von {MIN_ICON_SIZE} bis {MAX_ICON_SIZE} sein."
+                )
+            changes["icon_size"] = icon_size
+
+        if not changes and "password" not in payload:
+            raise ValueError(
+                "box.update braucht mindestens eines der Felder name, displayMode, "
+                "opacity, isCollapsed, tintColor, iconSize oder password."
+            )
+        for attribute, value in changes.items():
+            setattr(box, attribute, value)
 
     @staticmethod
     def _item_kind(value: Any) -> int:
@@ -352,6 +621,45 @@ class DesktopShellModule:
         if type(value) is not int:
             raise ValueError(f"{name} muss eine Ganzzahl sein.")
         return value
+
+    @staticmethod
+    def _decode_password_part(
+        record: dict[str, Any], name: str, expected_bytes: int
+    ) -> bytes | None:
+        value = record.get(name)
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError(f"{name} muss Base64-kodiert sein.")
+        try:
+            decoded = base64.b64decode(value, validate=True)
+        except ValueError as error:
+            raise ValueError(f"{name} enthält ungültiges Base64.") from error
+        if len(decoded) != expected_bytes:
+            raise ValueError(f"{name} hat eine ungültige Länge.")
+        return decoded
+
+    @staticmethod
+    def _record_password_failures(record: dict[str, Any]) -> int:
+        value = record.get("FailedPasswordAttempts", 0)
+        if type(value) is not int or value < 0 or value >= _MAX_FAILED_UNLOCKS:
+            raise ValueError("FailedPasswordAttempts enthält einen ungültigen Wert.")
+        return value
+
+    @staticmethod
+    def _record_lockout(record: dict[str, Any]) -> datetime | None:
+        value = record.get("PasswordLockoutUntilUtc")
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("PasswordLockoutUntilUtc muss ein Datum oder null sein.")
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as error:
+            raise ValueError("PasswordLockoutUntilUtc enthält ein ungültiges Datum.") from error
+        if parsed.tzinfo is None:
+            raise ValueError("PasswordLockoutUntilUtc muss eine Zeitzone enthalten.")
+        return parsed.astimezone(timezone.utc)
 
     @staticmethod
     def _parse_datetime(value: str) -> datetime:

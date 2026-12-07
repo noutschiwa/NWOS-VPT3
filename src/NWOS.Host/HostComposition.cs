@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using NWOS.AI;
 using NWOS.Alice;
 using NWOS.Alya;
 using NWOS.Cardinal;
@@ -105,7 +106,13 @@ public static class HostComposition
         };
         logger.LogInformation("Modul {Module} registriert (NWOS-Dateizugriff nur im freigegebenen Arbeitsbereich, ohne Prozesszugriff).",
             codingAssistant.ModuleId);
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENAI_API_KEY")))
+        var localAiMode = OpenAiChatClient.IsLocalMode;
+        if (localAiMode)
+        {
+            logger.LogInformation(
+                "Lokaler KI-Modus aktiv (NWOS_AI_PROVIDER=local). KI-Anfragen bleiben auf diesem Gerät; ein OpenAI-Key wird nicht benötigt.");
+        }
+        else if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENAI_API_KEY")))
         {
             logger.LogWarning("OPENAI_API_KEY ist für diesen Cardinal-Prozess nicht gesetzt. KI-Chats sind nicht verfügbar.");
         }
@@ -117,7 +124,7 @@ public static class HostComposition
         // ihn auf freigegebene KI-Chats. ProcessControl und SystemChange bleiben aus.
         var externalScopes =
             NWOS.Contracts.PermissionScope.FileSystemRead | NWOS.Contracts.PermissionScope.FileSystemWrite;
-        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENAI_API_KEY")))
+        if (localAiMode || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENAI_API_KEY")))
         {
             externalScopes |= NWOS.Contracts.PermissionScope.NetworkGeneral;
         }

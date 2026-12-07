@@ -1,4 +1,7 @@
+using System.Net;
+using System.Text;
 using System.Text.Json;
+using NWOS.AI;
 using NWOS.Contracts;
 using NWOS.Settings;
 using Xunit;
@@ -89,6 +92,29 @@ public class AlyaModuleTests
     }
 
     [Fact]
+    public async Task Chat_status_explains_when_local_model_is_missing()
+    {
+        using var httpClient = new HttpClient(new EmptyModelsHandler());
+        var chatClient = new OpenAiChatClient(
+            httpClient,
+            string.Empty,
+            "llama3.2",
+            local: true,
+            "http://127.0.0.1:11434/v1/chat/completions");
+        var directory = Path.Combine(Path.GetTempPath(), "nwos-alya-tests-" + Guid.NewGuid().ToString("N"));
+        var module = new AlyaModule(new SettingsStore(directory), chatClient: chatClient);
+
+        await module.StartAsync(CancellationToken.None);
+        var message = ModuleMessage.Create("nwos.cardinal", module.ModuleId, "chat.status", "{}", PermissionScope.None);
+        var response = await module.HandleMessageAsync(message, CancellationToken.None);
+
+        using var document = JsonDocument.Parse(response!.PayloadJson);
+        Assert.Contains(
+            "ollama pull llama3.2",
+            document.RootElement.GetProperty("localAiMessage").GetString());
+    }
+
+    [Fact]
     public async Task Unknown_message_type_throws()
     {
         var module = CreateSut(out _);
@@ -97,5 +123,19 @@ public class AlyaModuleTests
         var message = ModuleMessage.Create("nwos.cardinal", module.ModuleId, "does.not.exist", "{}", PermissionScope.None);
 
         await Assert.ThrowsAsync<NotSupportedException>(() => module.HandleMessageAsync(message, CancellationToken.None));
+    }
+
+    private sealed class EmptyModelsHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """{"models":[]}""",
+                    Encoding.UTF8,
+                    "application/json"),
+            });
     }
 }

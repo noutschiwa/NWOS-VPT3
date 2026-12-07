@@ -122,6 +122,64 @@ class FullWindowsInstallerTests(unittest.TestCase):
             self.assertEqual(0, setup_exe.main())
         install.assert_called_once_with()
 
+    def test_setup_can_install_ollama_and_a_local_model(self) -> None:
+        with patch.object(install_full_desktop, "install") as install:
+            self.assertEqual(
+                0,
+                install_full_desktop.main(
+                    ["--with-local-ai", "--local-ai-model", "qwen2.5-coder:7b", "--no-launch"]
+                ),
+            )
+        self.assertTrue(install.call_args.kwargs["with_local_ai"])
+        self.assertEqual("qwen2.5-coder:7b", install.call_args.kwargs["local_ai_model"])
+        self.assertFalse(install.call_args.kwargs["launch"])
+
+    def test_interactive_setup_offers_local_ai_installation(self) -> None:
+        with (
+            patch.object(install_full_desktop.sys.stdin, "isatty", return_value=True),
+            patch("builtins.input", return_value="j"),
+            patch.object(install_full_desktop, "install") as install,
+        ):
+            self.assertEqual(0, install_full_desktop.main(["--no-launch"]))
+
+        self.assertTrue(install.call_args.kwargs["with_local_ai"])
+
+    def test_setup_can_skip_the_local_ai_prompt(self) -> None:
+        with (
+            patch.object(install_full_desktop.sys.stdin, "isatty", return_value=True),
+            patch("builtins.input") as prompt,
+            patch.object(install_full_desktop, "install") as install,
+        ):
+            self.assertEqual(
+                0,
+                install_full_desktop.main(["--without-local-ai", "--no-launch"]),
+            )
+
+        prompt.assert_not_called()
+        self.assertFalse(install.call_args.kwargs["with_local_ai"])
+
+    def test_installs_local_ai_only_when_explicitly_requested(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            payload = self._create_payload(root)
+            install_dir = root / "NWOS"
+
+            with (
+                patch.object(install_full_desktop.os, "name", "nt"),
+                patch.object(install_full_desktop, "_stop_installed_processes"),
+                patch.object(install_full_desktop, "_create_shortcuts"),
+                patch.object(install_full_desktop, "install_local_ai") as local_ai,
+            ):
+                install_full_desktop.install(
+                    install_dir,
+                    payload=payload,
+                    launch=False,
+                    with_local_ai=True,
+                    local_ai_model="llama3.2",
+                )
+
+            local_ai.assert_called_once_with("llama3.2", None)
+
     def test_setup_keeps_portable_install_available_as_explicit_option(self) -> None:
         with (
             patch.object(setup_exe.sys, "argv", ["Setup.exe", "--portable", "--launch"]),

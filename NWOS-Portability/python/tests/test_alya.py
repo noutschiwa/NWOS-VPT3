@@ -31,6 +31,11 @@ class FakeChatClient:
         return self.reply
 
 
+class LocalAiWarningChatClient(FakeChatClient):
+    async def check_local_availability(self) -> str:
+        return "Ollama ist nicht erreichbar. Starte Ollama über das Startmenü."
+
+
 class PortableAlyaTests(unittest.IsolatedAsyncioTestCase):
     async def test_greeting_tone_persists_in_shared_dotnet_settings_format(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -70,6 +75,17 @@ class PortableAlyaTests(unittest.IsolatedAsyncioTestCase):
             status = json.loads(ready.payload_json)
             self.assertEqual("ready", status["status"])
             self.assertEqual("nwos.alya", status["moduleId"])
+
+    async def test_chat_status_explains_local_ai_startup_problem(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            module = AlyaModule(directory, chat_client=LocalAiWarningChatClient())
+
+            await module.start()
+            status_response = await module.handle_message(self._message("chat.status", {}))
+
+            status = json.loads(status_response.payload_json)
+            self.assertEqual("ready", status["status"])
+            self.assertIn("Ollama ist nicht erreichbar", status["localAiMessage"])
 
     async def test_status_report_uses_cardinal_to_read_recent_alice_events(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -241,12 +257,13 @@ class OpenAiChatClientTests(unittest.IsolatedAsyncioTestCase):
             observed["timeout"] = timeout
             return FakeResponse()
 
-        client = OpenAiChatClient("test-key", "test-model", timeout=5)
-        with patch.object(urllib.request, "urlopen", side_effect=fake_urlopen):
-            reply = await client.complete(
-                "System prompt",
-                [{"role": "user", "content": "Hallo"}],
-            )
+        with patch.dict(os.environ, {"NWOS_AI_PROVIDER": "openai"}, clear=False):
+            client = OpenAiChatClient("test-key", "test-model", timeout=5)
+            with patch.object(urllib.request, "urlopen", side_effect=fake_urlopen):
+                reply = await client.complete(
+                    "System prompt",
+                    [{"role": "user", "content": "Hallo"}],
+                )
 
         self.assertEqual("Hallo!", reply)
         self.assertEqual("https://api.openai.com/v1/chat/completions", observed["url"])
@@ -256,8 +273,12 @@ class OpenAiChatClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(5, observed["timeout"])
 
     async def test_missing_api_key_fails_before_network_request(self) -> None:
-        client = OpenAiChatClient(api_key="", model="test-model")
-        with patch.dict(os.environ, {"OPENAI_API_KEY": ""}, clear=False):
+        with patch.dict(
+            os.environ,
+            {"NWOS_AI_PROVIDER": "openai", "OPENAI_API_KEY": ""},
+            clear=False,
+        ):
+            client = OpenAiChatClient(api_key="", model="test-model")
             with self.assertRaisesRegex(RuntimeError, "OPENAI_API_KEY"):
                 await client.complete("System prompt", [{"role": "user", "content": "Hi"}])
 

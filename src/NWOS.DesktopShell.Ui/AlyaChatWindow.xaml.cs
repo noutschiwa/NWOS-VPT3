@@ -23,6 +23,7 @@ public partial class AlyaChatWindow : Window
     private readonly ObservableCollection<ConversationLine> _lines = new();
     private string _mode = AiConversationMemory.AlyaMode;
     private bool _sending;
+    private bool _localAiStatusChecked;
 
     public AlyaChatWindow(CardinalClient cardinal)
     {
@@ -31,6 +32,42 @@ public partial class AlyaChatWindow : Window
         _memory = new AiConversationMemory();
         ConversationItemsControl.ItemsSource = _lines;
         LoadMode(_mode);
+    }
+
+    private async void AlyaChatWindow_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (_localAiStatusChecked)
+        {
+            return;
+        }
+
+        _localAiStatusChecked = true;
+        try
+        {
+            using var response = await _cardinal.CallAsync(
+                "nwos.alya",
+                "chat.status",
+                new { },
+                PermissionScope.None);
+            if (response is null)
+            {
+                return;
+            }
+
+            if (response.RootElement.TryGetProperty("localAiMessage", out var message)
+                && message.ValueKind == JsonValueKind.String
+                && !string.IsNullOrWhiteSpace(message.GetString()))
+            {
+                _lines.Add(new ConversationLine("Alya — Lokale KI", message.GetString()!));
+                ConversationScrollViewer.ScrollToEnd();
+            }
+        }
+        catch (Exception ex)
+        {
+            _lines.Add(new ConversationLine(
+                "Alya — Status",
+                $"Der Status der lokalen KI konnte nicht geprüft werden: {ex.Message}"));
+        }
     }
 
     private void AlyaModeButton_Click(object sender, RoutedEventArgs e) => SelectMode(AiConversationMemory.AlyaMode);

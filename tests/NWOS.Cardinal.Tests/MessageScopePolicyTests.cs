@@ -78,6 +78,11 @@ public class MessageScopePolicyTests
 
     [Theory]
     [InlineData("box.create", PermissionScope.FileSystemWrite)]
+    [InlineData("box.update", PermissionScope.FileSystemWrite)]
+    [InlineData("box.delete", PermissionScope.FileSystemWrite)]
+    [InlineData("box.removeItem", PermissionScope.FileSystemWrite)]
+    [InlineData("box.unlock", PermissionScope.FileSystemWrite)]
+    [InlineData("box.lock", PermissionScope.FileSystemWrite)]
     [InlineData("marc.closeApp", PermissionScope.ProcessControl)]
     [InlineData("alice.restore", PermissionScope.SystemChange)]
     [InlineData("alya.greet", PermissionScope.None)]

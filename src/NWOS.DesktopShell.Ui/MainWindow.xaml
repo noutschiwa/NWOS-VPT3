@@ -132,8 +132,85 @@
         <!-- ZONE 1: Widgets & Alya -->
         <StackPanel x:Name="Zone1Panel" Grid.Column="0" Orientation="Horizontal" Margin="8,0" VerticalAlignment="Center">
             <btn:AlyaButton x:Name="AlyaAssistantButton" />
-            <ItemsControl x:Name="WidgetsItemsControl" ItemsSource="{Binding Zone1ViewModel.Widgets}" Visibility="Collapsed"/>
-            <ComboBox x:Name="WidgetTypeComboBox" Width="0" Height="0" Visibility="Collapsed"/>
+            <ItemsControl x:Name="WidgetsItemsControl" Margin="6,0">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Background="#262932"
+                                BorderBrush="#4B5563"
+                                BorderThickness="1"
+                                CornerRadius="5"
+                                Padding="7,3"
+                                Margin="2,0">
+                            <DockPanel LastChildFill="False">
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,6,0">
+                                    <TextBlock Text="{Binding PrimaryText}"
+                                               Foreground="#F3F4F6"
+                                               FontSize="11"
+                                               FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding SecondaryText}"
+                                               Foreground="#9CA3AF"
+                                               FontSize="9" />
+                                </StackPanel>
+                                <Button Content="×"
+                                        Tag="{Binding InstanceId}"
+                                        Click="RemoveWidget_Click"
+                                        ToolTip="Widget entfernen"
+                                        Padding="3,0"
+                                        MinWidth="18"
+                                        VerticalAlignment="Center" />
+                            </DockPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <ToggleButton x:Name="WidgetPickerToggle"
+                          Content="Widgets +"
+                          Padding="7,4"
+                          Background="#262932"
+                          Foreground="#F3F4F6"
+                          BorderBrush="#4B5563"
+                          BorderThickness="1"
+                          ToolTip="Verfügbare Widgets hinzufügen" />
+            <Popup x:Name="WidgetPickerPopup"
+                   IsOpen="{Binding IsChecked, ElementName=WidgetPickerToggle, Mode=TwoWay}"
+                   PlacementTarget="{Binding ElementName=WidgetPickerToggle}"
+                   Placement="Top"
+                   VerticalOffset="-6"
+                   StaysOpen="False"
+                   AllowsTransparency="True">
+                <Border Background="#1E1E24"
+                        BorderBrush="#4B5563"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="10"
+                        Width="250">
+                    <StackPanel>
+                        <TextBlock Text="Widget hinzufügen"
+                                   Foreground="#F3F4F6"
+                                   FontWeight="SemiBold"
+                                   Margin="0,0,0,7" />
+                        <ComboBox x:Name="WidgetTypeComboBox"
+                                  DisplayMemberPath="DisplayName"
+                                  SelectedValuePath="WidgetTypeId"
+                                  MinWidth="220"
+                                  Padding="5,3" />
+                        <Button Content="Hinzufügen"
+                                Click="CreateWidget_Click"
+                                Margin="0,7,0,0"
+                                Padding="7,4" />
+                        <TextBlock x:Name="WidgetStatusText"
+                                   Foreground="#FCA5A5"
+                                   FontSize="10"
+                                   TextWrapping="Wrap"
+                                   Margin="0,6,0,0" />
+                    </StackPanel>
+                </Border>
+            </Popup>
         </StackPanel>
 
         <!-- ZONE 2: Navigation, WS1 & Alice-Suche -->

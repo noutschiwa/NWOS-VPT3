@@ -4,6 +4,7 @@ public sealed class WidgetViewModel : ObservableObject
 {
     public string InstanceId { get; }
     public string WidgetTypeId { get; }
+    public string DisplayName { get; }
 
     private string _primaryText = "…";
     public string PrimaryText
@@ -19,10 +20,11 @@ public sealed class WidgetViewModel : ObservableObject
         set => SetField(ref _secondaryText, value);
     }
 
-    public WidgetViewModel(string instanceId, string widgetTypeId)
+    public WidgetViewModel(string instanceId, string widgetTypeId, string? displayName = null)
     {
         InstanceId = instanceId;
         WidgetTypeId = widgetTypeId;
+        DisplayName = string.IsNullOrWhiteSpace(displayName) ? widgetTypeId : displayName;
     }
 
     /// <summary><c>null</c> = Widget deaktiviert (Abschnitt 21) - wird so angezeigt statt veralteter Werte.</summary>
@@ -35,7 +37,15 @@ public sealed class WidgetViewModel : ObservableObject
             return;
         }
 
-        PrimaryText = values.GetValueOrDefault("time", values.Values.FirstOrDefault() ?? "");
+        PrimaryText = values.GetValueOrDefault(
+            "time",
+            values.GetValueOrDefault("title", values.Values.FirstOrDefault() ?? DisplayName));
         SecondaryText = values.GetValueOrDefault("date", "");
+    }
+
+    public void SetUnavailable(string message)
+    {
+        PrimaryText = "Nicht verfügbar";
+        SecondaryText = string.IsNullOrWhiteSpace(message) ? DisplayName : message;
     }
 }

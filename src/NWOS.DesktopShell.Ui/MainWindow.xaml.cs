@@ -212,7 +212,9 @@ namespace NWOS.DesktopShell.Ui
         private readonly DeviceProfile _deviceProfile;
         private readonly ObservableCollection<IconViewModel> _icons = new();
         private readonly ObservableCollection<BoxViewModel> _boxes = new();
+        private readonly Dictionary<string, SmartBoxWindow> _boxWindows = new(StringComparer.Ordinal);
         private readonly ObservableCollection<WidgetViewModel> _widgets = new();
+        private readonly ObservableCollection<WidgetTypeItem> _widgetTypes = new();
         private readonly ObservableCollection<AppIconItem> _leftAppIcons = new();
         private readonly ObservableCollection<AppIconItem> _rightAppIcons = new();
         private readonly Dictionary<string, List<ConsoleChatTurn>> _consoleChatHistory = new(StringComparer.OrdinalIgnoreCase);
@@ -277,6 +279,11 @@ namespace NWOS.DesktopShell.Ui
             {
                 _taskbarPointerTimer.Stop();
                 _pinnedShortcutsTimer.Stop();
+                foreach (var boxWindow in _boxWindows.Values.ToList())
+                {
+                    boxWindow.Close();
+                }
+                _boxWindows.Clear();
                 if (_keyboardHook != IntPtr.Zero)
                 {
                     UnhookWindowsHookEx(_keyboardHook);
@@ -296,12 +303,23 @@ namespace NWOS.DesktopShell.Ui
             CenterMasterFlyout.ConsoleActionRequested = ExecuteWhitelistedConsoleActionAsync;
             CenterMasterFlyout.ConsoleTextCommandRequested = TryHandleCallChatCommand;
             CenterMasterFlyout.ChatMessageRequested = SendConsoleChatMessageAsync;
+            CenterMasterFlyout.BoxMessageRequested = (action, payload) =>
+                _cardinal.CallAsync(
+                    DesktopShellId,
+                    action,
+                    payload,
+                    action == "box.list"
+                        ? PermissionScope.FileSystemRead
+                        : PermissionScope.FileSystemWrite);
+            CenterMasterFlyout.BoxMessageError = () => _cardinal.LastError;
+            CenterMasterFlyout.BoxAppearanceChanged += () => _ = LoadBoxesAsync();
             _appStateTimer.Tick += (_, _) => UpdateRunningAppsState();
             _appStateTimer.Start();
             UpdateRunningAppsState();
 
             // Weitere ItemsSources zuweisen
             WidgetsItemsControl.ItemsSource = _widgets;
+            WidgetTypeComboBox.ItemsSource = _widgetTypes;
 
             _widgetRefreshTimer.Tick += async (_, _) => await RefreshWidgetsAsync();
             StateChanged += (_, _) =>
@@ -1391,35 +1409,251 @@ namespace NWOS.DesktopShell.Ui
                     if (doc is null) return;
 
                     _boxes.Clear();
+                    foreach (var boxWindow in _boxWindows.Values.ToList())
+                    {
+                        boxWindow.Close();
+                    }
+                    _boxWindows.Clear();
+                    var boxIndex = 0;
                     foreach (var box in doc.RootElement.EnumerateArray())
                     {
-                        var vm = new BoxViewModel(box.GetProperty("boxId").GetString()!, box.GetProperty("name").GetString()!);
+                        var opacity = box.TryGetProperty("opacity", out var opacityValue)
+                            && opacityValue.TryGetDouble(out var savedOpacity)
+                                ? savedOpacity
+                                : 0.85;
+                        var isCollapsed = box.TryGetProperty("isCollapsed", out var collapsedValue)
+                            && collapsedValue.ValueKind == JsonValueKind.True;
+                        var tintColor = box.TryGetProperty("tintColor", out var tintValue)
+                            && tintValue.ValueKind == JsonValueKind.String
+                                ? tintValue.GetString()
+                                : null;
+                        var iconSize = box.TryGetProperty("iconSize", out var iconSizeValue)
+                            && iconSizeValue.TryGetInt32(out var savedIconSize)
+                                ? savedIconSize
+                                : 48;
+                        var displayMode = box.TryGetProperty("displayMode", out var modeValue)
+                            && modeValue.TryGetInt32(out var mode)
+                            && mode == 1
+                                ? "static"
+                                : "hover";
+                        var hasPassword = box.TryGetProperty("hasPassword", out var passwordValue)
+                            && passwordValue.ValueKind == JsonValueKind.True;
+                        var isLocked = box.TryGetProperty("isLocked", out var lockedValue)
+                            && lockedValue.ValueKind == JsonValueKind.True;
+                        var vm = new BoxViewModel(
+                            box.GetProperty("boxId").GetString()!,
+                            box.GetProperty("name").GetString()!,
+                            opacity,
+                            isCollapsed,
+                            tintColor,
+                            iconSize,
+                            displayMode,
+                            hasPassword,
+                            isLocked);
                         foreach (var item in box.GetProperty("items").EnumerateArray())
                             vm.Items.Add(new BoxItemViewModel(item.GetProperty("sourcePath").GetString()!));
                         _boxes.Add(vm);
+
+                        var window = new SmartBoxWindow(
+                            vm,
+                            SaveBoxCollapsedStateAsync,
+                            UnlockBoxAsync,
+                            LockBoxAsync);
+                        var workArea = SystemParameters.WorkArea;
+                        var column = boxIndex / 3;
+                        var row = boxIndex % 3;
+                        window.Left = Math.Min(workArea.Left + 24 + column * 310, workArea.Right - window.Width);
+                        window.Top = workArea.Top + 80 + row * 190;
+                        _boxWindows[vm.BoxId] = window;
+                        window.Closed += (_, _) => _boxWindows.Remove(vm.BoxId);
+                        window.Show();
+                        boxIndex++;
                     }
+                }
+
+                private async Task<bool> SaveBoxCollapsedStateAsync(string boxId, bool isCollapsed)
+                {
+                    using var response = await _cardinal.CallAsync(
+                        DesktopShellId,
+                        "box.update",
+                        new { boxId, isCollapsed },
+                        PermissionScope.FileSystemWrite);
+                    return response is not null;
+                }
+
+                private async Task<IReadOnlyList<string>?> UnlockBoxAsync(string boxId, string password)
+                {
+                    using var unlocked = await _cardinal.CallAsync(
+                        DesktopShellId,
+                        "box.unlock",
+                        new { boxId, password },
+                        PermissionScope.FileSystemWrite);
+                    if (unlocked is null)
+                    {
+                        return null;
+                    }
+
+                    using var boxes = await _cardinal.CallAsync(
+                        DesktopShellId,
+                        "box.list",
+                        new { },
+                        PermissionScope.FileSystemRead);
+                    if (boxes is null)
+                    {
+                        await LockBoxAsync(boxId);
+                        return null;
+                    }
+
+                    foreach (var box in boxes.RootElement.EnumerateArray())
+                    {
+                        if (box.GetProperty("boxId").GetString() != boxId)
+                        {
+                            continue;
+                        }
+
+                        return box.GetProperty("items")
+                            .EnumerateArray()
+                            .Select(item => item.GetProperty("sourcePath").GetString() ?? string.Empty)
+                            .ToArray();
+                    }
+
+                    await LockBoxAsync(boxId);
+                    return null;
+                }
+
+                private async Task<bool> LockBoxAsync(string boxId)
+                {
+                    using var response = await _cardinal.CallAsync(
+                        DesktopShellId,
+                        "box.lock",
+                        new { boxId },
+                        PermissionScope.FileSystemWrite);
+                    return response is not null;
                 }
 
                 private async Task LoadWidgetsAsync()
                 {
-                    using (var types = await _cardinal.CallAsync(WidgetsId, "widget.listTypes", new { }, PermissionScope.FileSystemRead))
+                    _widgetTypes.Clear();
+                    using (var types = await _cardinal.CallAsync(
+                        WidgetsId,
+                        "widget.listTypes",
+                        new { },
+                        PermissionScope.FileSystemRead))
                     {
-                        if (types is not null)
+                        if (types is null)
                         {
-                            var items = types.RootElement.EnumerateArray()
-                                .Select(t => new WidgetTypeItem(t.GetProperty("widgetTypeId").GetString()!, t.GetProperty("displayName").GetString()!))
-                                .ToList();
-                            WidgetTypeComboBox.ItemsSource = items;
-                            WidgetTypeComboBox.SelectedIndex = items.Count > 0 ? 0 : -1;
+                            WidgetStatusText.Text = $"Widget-Typen konnten nicht geladen werden. {_cardinal.LastError}".Trim();
+                            return;
+                        }
+
+                        foreach (var type in types.RootElement.EnumerateArray())
+                        {
+                            _widgetTypes.Add(new WidgetTypeItem(
+                                type.GetProperty("widgetTypeId").GetString()!,
+                                type.GetProperty("displayName").GetString()!));
                         }
                     }
+                    WidgetTypeComboBox.SelectedIndex = _widgetTypes.Count > 0 ? 0 : -1;
+                    WidgetStatusText.Text = _widgetTypes.Count == 0
+                        ? "Es sind derzeit keine Widget-Typen verfügbar."
+                        : string.Empty;
 
                     using var doc = await _cardinal.CallAsync(WidgetsId, "widget.list", new { }, PermissionScope.FileSystemRead);
-                    if (doc is null) return;
+                    if (doc is null)
+                    {
+                        WidgetStatusText.Text = $"Widget-Instanzen konnten nicht geladen werden. {_cardinal.LastError}".Trim();
+                        return;
+                    }
 
                     _widgets.Clear();
                     foreach (var w in doc.RootElement.EnumerateArray())
-                        _widgets.Add(new WidgetViewModel(w.GetProperty("instanceId").GetString()!, w.GetProperty("widgetTypeId").GetString()!));
+                    {
+                        var widgetTypeId = w.GetProperty("widgetTypeId").GetString()!;
+                        var displayName = _widgetTypes.FirstOrDefault(
+                            type => type.WidgetTypeId == widgetTypeId)?.DisplayName;
+                        _widgets.Add(new WidgetViewModel(
+                            w.GetProperty("instanceId").GetString()!,
+                            widgetTypeId,
+                            displayName));
+                    }
+                }
+
+                private async void CreateWidget_Click(object sender, RoutedEventArgs e)
+                {
+                    if (WidgetTypeComboBox.SelectedValue is not string widgetTypeId)
+                    {
+                        WidgetStatusText.Text = "Wähle zuerst einen verfügbaren Widget-Typ aus.";
+                        return;
+                    }
+
+                    try
+                    {
+                        using var response = await _cardinal.CallAsync(
+                            WidgetsId,
+                            "widget.create",
+                            new { widgetTypeId },
+                            PermissionScope.FileSystemWrite);
+                        if (response is null)
+                        {
+                            WidgetStatusText.Text = $"Widget konnte nicht hinzugefügt werden. {_cardinal.LastError}".Trim();
+                            return;
+                        }
+
+                        var instanceId = response.RootElement.GetProperty("instanceId").GetString()
+                            ?? throw new InvalidDataException("Cardinal lieferte keine Widget-Instanz-ID.");
+                        var displayName = _widgetTypes.First(type => type.WidgetTypeId == widgetTypeId).DisplayName;
+                        var viewModel = new WidgetViewModel(instanceId, widgetTypeId, displayName);
+                        _widgets.Add(viewModel);
+                        WidgetPickerToggle.IsChecked = false;
+                        WidgetStatusText.Text = string.Empty;
+                        if (WindowState != WindowState.Minimized)
+                        {
+                            _widgetRefreshTimer.Start();
+                        }
+                        await RefreshWidgetAsync(viewModel);
+                    }
+                    catch (Exception error)
+                    {
+                        WidgetStatusText.Text = $"Widget konnte nicht hinzugefügt werden: {error.Message}";
+                    }
+                }
+
+                private async void RemoveWidget_Click(object sender, RoutedEventArgs e)
+                {
+                    if (sender is not FrameworkElement { Tag: string instanceId })
+                    {
+                        return;
+                    }
+
+                    try
+                    {
+                        using var response = await _cardinal.CallAsync(
+                            WidgetsId,
+                            "widget.remove",
+                            new { instanceId },
+                            PermissionScope.FileSystemWrite);
+                        if (response is null)
+                        {
+                            WidgetStatusText.Text = $"Widget konnte nicht entfernt werden. {_cardinal.LastError}".Trim();
+                            WidgetPickerToggle.IsChecked = true;
+                            return;
+                        }
+
+                        var widget = _widgets.FirstOrDefault(item => item.InstanceId == instanceId);
+                        if (widget is not null)
+                        {
+                            _widgets.Remove(widget);
+                        }
+                        if (_widgets.Count == 0)
+                        {
+                            _widgetRefreshTimer.Stop();
+                        }
+                    }
+                    catch (Exception error)
+                    {
+                        WidgetStatusText.Text = $"Widget konnte nicht entfernt werden: {error.Message}";
+                        WidgetPickerToggle.IsChecked = true;
+                    }
                 }
 
                 private void RemoveAppIcon_Click(object sender, RoutedEventArgs e)
@@ -1618,12 +1852,7 @@ namespace NWOS.DesktopShell.Ui
             {
                 foreach (var vm in _widgets.ToList())
                 {
-                    using var doc = await _cardinal.CallAsync(WidgetsId, "widget.render",
-                        new { instanceId = vm.InstanceId }, PermissionScope.FileSystemRead);
-                    if (doc is not null && doc.RootElement.TryGetProperty("content", out var contentProp))
-                    {
-                        Debug.WriteLine($"Widget {vm.InstanceId}: {contentProp.GetString()}");
-                    }
+                    await RefreshWidgetAsync(vm);
                 }
             }
             catch (Exception ex)
@@ -1634,6 +1863,43 @@ namespace NWOS.DesktopShell.Ui
             {
                 _refreshingWidgets = false;
             }
+        }
+
+        private async Task RefreshWidgetAsync(WidgetViewModel viewModel)
+        {
+            using var response = await _cardinal.CallAsync(
+                WidgetsId,
+                "widget.render",
+                new { instanceId = viewModel.InstanceId },
+                PermissionScope.FileSystemRead);
+            if (response is null)
+            {
+                viewModel.SetUnavailable(_cardinal.LastError ?? "Cardinal antwortet nicht.");
+                return;
+            }
+
+            var root = response.RootElement;
+            if (root.ValueKind == JsonValueKind.Null)
+            {
+                viewModel.ApplyValues(null);
+                return;
+            }
+
+            if (!root.TryGetProperty("values", out var values)
+                || values.ValueKind != JsonValueKind.Object)
+            {
+                viewModel.SetUnavailable("Ungültige Widget-Antwort.");
+                return;
+            }
+
+            var renderedValues = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var value in values.EnumerateObject())
+            {
+                renderedValues[value.Name] = value.Value.ValueKind == JsonValueKind.String
+                    ? value.Value.GetString() ?? string.Empty
+                    : value.Value.ToString();
+            }
+            viewModel.ApplyValues(renderedValues);
         }
 
         private Task RebuildSearchIndexAsync()

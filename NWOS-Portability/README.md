@@ -48,6 +48,23 @@ automatically by a scan. Cardinal IPC continues to hold quarantine and restore
 messages for user confirmation rather than executing them directly.
 The Python core does not yet start the WPF interface.
 
+The C# and Python chat clients support a local OpenAI-compatible inference
+server such as Ollama. To install NWOS with Ollama and its default model, run
+`NWOS-Setup.bat --with-local-ai`; this downloads and verifies the official
+Ollama installer and downloads `llama3.2`. The large Ollama installer is not
+embedded in `Setup.exe`; a local `OllamaSetup.exe` and its matching
+`sha256sum.txt` may instead be placed beside Setup.exe for offline installation.
+Interactive setup offers the same installation prompt; `--without-local-ai`
+skips the prompt.
+The default endpoint is `http://127.0.0.1:11434/v1/chat/completions`; optional
+`NWOS_LOCAL_AI_URL` and `NWOS_LOCAL_AI_MODEL` values configure a different
+loopback server and model. Non-loopback endpoints and redirects are refused so
+prompts and selected code context cannot be sent to a remote host in local mode.
+Without the provider variable, OpenAI remains the default. Downloading model files requires internet
+access; inference then runs locally, without an OpenAI API key.
+Alya checks Ollama's `/api/tags` endpoint when its module starts and reports a
+missing server or model in its chat status.
+
 On Windows, the Python host can expose an opt-in compatibility endpoint for the
 existing `NWOS.Cardinal` named pipe by setting
 `NWOS_ENABLE_WINDOWS_NAMED_PIPE=1` before starting it. It uses the shared
