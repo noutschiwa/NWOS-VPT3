@@ -302,6 +302,16 @@ namespace NWOS.DesktopShell.Ui
             CenterMasterFlyout.ConsoleActionRequested = ExecuteWhitelistedConsoleActionAsync;
             CenterMasterFlyout.ConsoleTextCommandRequested = TryHandleCallChatCommand;
             CenterMasterFlyout.ChatMessageRequested = SendConsoleChatMessageAsync;
+            CenterMasterFlyout.BoxMessageRequested = (action, payload) =>
+                _cardinal.CallAsync(
+                    DesktopShellId,
+                    action,
+                    payload,
+                    action == "box.list"
+                        ? PermissionScope.FileSystemRead
+                        : PermissionScope.FileSystemWrite);
+            CenterMasterFlyout.BoxMessageError = () => _cardinal.LastError;
+            CenterMasterFlyout.BoxAppearanceChanged += () => _ = LoadBoxesAsync();
             _appStateTimer.Tick += (_, _) => UpdateRunningAppsState();
             _appStateTimer.Start();
             UpdateRunningAppsState();

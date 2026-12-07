@@ -99,6 +99,81 @@
                         <CheckBox x:Name="FlyoutBackgroundCheckBox"
                                   Content="Master-Flyout-Hintergrund anzeigen"
                                   Margin="0,14,0,0" />
+                        <TextBlock Text="Boxen"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="#D5E8FA"
+                                   Margin="0,18,0,6" />
+                        <TextBlock x:Name="BoxesStatusText"
+                                   Foreground="#FCA5A5"
+                                   FontSize="11"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,5" />
+                        <ItemsControl x:Name="SmartBoxesItemsControl">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="#B11B2636"
+                                            BorderBrush="#506AADE4"
+                                            BorderThickness="1"
+                                            CornerRadius="7"
+                                            Padding="9"
+                                            Margin="0,0,0,8">
+                                        <StackPanel>
+                                            <DockPanel Margin="0,0,0,7">
+                                                <TextBlock Text="▣"
+                                                           FontSize="16"
+                                                           Foreground="#7DD3FC"
+                                                           Margin="0,0,7,0" />
+                                                <TextBlock Text="SmartBox"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="#EAF5FF"
+                                                           VerticalAlignment="Center" />
+                                            </DockPanel>
+                                            <TextBlock Text="Name" Foreground="#D5E8FA" FontSize="11" />
+                                            <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"
+                                                     Margin="0,2,0,6"
+                                                     Padding="5,3" />
+                                            <DockPanel>
+                                                <TextBlock Text="Deckkraft" Foreground="#D5E8FA" FontSize="11" />
+                                                <TextBlock Text="{Binding Opacity, StringFormat={}{0:P0}}"
+                                                           Foreground="#EAF5FF"
+                                                           FontSize="11"
+                                                           HorizontalAlignment="Right" />
+                                            </DockPanel>
+                                            <Slider Minimum="0.2"
+                                                    Maximum="1"
+                                                    Value="{Binding Opacity, UpdateSourceTrigger=PropertyChanged}"
+                                                    Margin="0,0,0,5" />
+                                            <TextBlock Text="Farbe (#RRGGBB, leer = Standard)"
+                                                       Foreground="#D5E8FA"
+                                                       FontSize="11" />
+                                            <TextBox Text="{Binding TintColor, UpdateSourceTrigger=PropertyChanged}"
+                                                     Margin="0,2,0,6"
+                                                     Padding="5,3" />
+                                            <TextBlock Text="Symbolgröße (16–128 px)"
+                                                       Foreground="#D5E8FA"
+                                                       FontSize="11" />
+                                            <TextBox Text="{Binding IconSizeText, UpdateSourceTrigger=PropertyChanged}"
+                                                     Margin="0,2,0,6"
+                                                     Padding="5,3" />
+                                            <TextBlock Text="Anzeigemodus"
+                                                       Foreground="#D5E8FA"
+                                                       FontSize="11" />
+                                            <ComboBox SelectedValue="{Binding DisplayMode, Mode=TwoWay}"
+                                                      SelectedValuePath="Tag"
+                                                      Margin="0,2,0,7">
+                                                <ComboBoxItem Content="Bei Hover" Tag="hover" />
+                                                <ComboBoxItem Content="Dauerhaft" Tag="static" />
+                                            </ComboBox>
+                                            <Button Content="Box speichern"
+                                                    HorizontalAlignment="Right"
+                                                    Padding="9,4"
+                                                    Click="SaveBoxAppearance_Click" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                         <TextBlock Text="Die Designoptionen werden sofort im Master-Flyout sichtbar."
                                    TextWrapping="Wrap"
                                    Foreground="#9CA3AF"
