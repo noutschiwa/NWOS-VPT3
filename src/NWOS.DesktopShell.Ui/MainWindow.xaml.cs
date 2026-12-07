@@ -212,6 +212,7 @@ namespace NWOS.DesktopShell.Ui
         private readonly DeviceProfile _deviceProfile;
         private readonly ObservableCollection<IconViewModel> _icons = new();
         private readonly ObservableCollection<BoxViewModel> _boxes = new();
+        private readonly Dictionary<string, SmartBoxWindow> _boxWindows = new(StringComparer.Ordinal);
         private readonly ObservableCollection<WidgetViewModel> _widgets = new();
         private readonly ObservableCollection<AppIconItem> _leftAppIcons = new();
         private readonly ObservableCollection<AppIconItem> _rightAppIcons = new();
@@ -277,6 +278,11 @@ namespace NWOS.DesktopShell.Ui
             {
                 _taskbarPointerTimer.Stop();
                 _pinnedShortcutsTimer.Stop();
+                foreach (var boxWindow in _boxWindows.Values.ToList())
+                {
+                    boxWindow.Close();
+                }
+                _boxWindows.Clear();
                 if (_keyboardHook != IntPtr.Zero)
                 {
                     UnhookWindowsHookEx(_keyboardHook);
@@ -1391,13 +1397,66 @@ namespace NWOS.DesktopShell.Ui
                     if (doc is null) return;
 
                     _boxes.Clear();
+                    foreach (var boxWindow in _boxWindows.Values.ToList())
+                    {
+                        boxWindow.Close();
+                    }
+                    _boxWindows.Clear();
+                    var boxIndex = 0;
                     foreach (var box in doc.RootElement.EnumerateArray())
                     {
-                        var vm = new BoxViewModel(box.GetProperty("boxId").GetString()!, box.GetProperty("name").GetString()!);
+                        var opacity = box.TryGetProperty("opacity", out var opacityValue)
+                            && opacityValue.TryGetDouble(out var savedOpacity)
+                                ? savedOpacity
+                                : 0.85;
+                        var isCollapsed = box.TryGetProperty("isCollapsed", out var collapsedValue)
+                            && collapsedValue.ValueKind == JsonValueKind.True;
+                        var tintColor = box.TryGetProperty("tintColor", out var tintValue)
+                            && tintValue.ValueKind == JsonValueKind.String
+                                ? tintValue.GetString()
+                                : null;
+                        var iconSize = box.TryGetProperty("iconSize", out var iconSizeValue)
+                            && iconSizeValue.TryGetInt32(out var savedIconSize)
+                                ? savedIconSize
+                                : 48;
+                        var displayMode = box.TryGetProperty("displayMode", out var modeValue)
+                            && modeValue.TryGetInt32(out var mode)
+                            && mode == 1
+                                ? "static"
+                                : "hover";
+                        var vm = new BoxViewModel(
+                            box.GetProperty("boxId").GetString()!,
+                            box.GetProperty("name").GetString()!,
+                            opacity,
+                            isCollapsed,
+                            tintColor,
+                            iconSize,
+                            displayMode);
                         foreach (var item in box.GetProperty("items").EnumerateArray())
                             vm.Items.Add(new BoxItemViewModel(item.GetProperty("sourcePath").GetString()!));
                         _boxes.Add(vm);
+
+                        var window = new SmartBoxWindow(vm, SaveBoxCollapsedStateAsync);
+                        var workArea = SystemParameters.WorkArea;
+                        var column = boxIndex / 3;
+                        var row = boxIndex % 3;
+                        window.Left = Math.Min(workArea.Left + 24 + column * 310, workArea.Right - window.Width);
+                        window.Top = workArea.Top + 80 + row * 190;
+                        _boxWindows[vm.BoxId] = window;
+                        window.Closed += (_, _) => _boxWindows.Remove(vm.BoxId);
+                        window.Show();
+                        boxIndex++;
                     }
+                }
+
+                private async Task<bool> SaveBoxCollapsedStateAsync(string boxId, bool isCollapsed)
+                {
+                    using var response = await _cardinal.CallAsync(
+                        DesktopShellId,
+                        "box.update",
+                        new { boxId, isCollapsed },
+                        PermissionScope.FileSystemWrite);
+                    return response is not null;
                 }
 
                 private async Task LoadWidgetsAsync()
