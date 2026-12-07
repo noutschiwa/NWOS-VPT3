@@ -251,6 +251,10 @@ class PortableDesktopShellTests(unittest.IsolatedAsyncioTestCase):
                             "displayMode": 1,
                             "width": 400,
                             "height": 300,
+                            "opacity": 0.85,
+                            "isCollapsed": False,
+                            "tintColor": None,
+                            "iconSize": 48,
                             "items": [
                                 {
                                     "itemId": "item-1",
@@ -261,6 +265,49 @@ class PortableDesktopShellTests(unittest.IsolatedAsyncioTestCase):
                         }
                     ],
                     json.loads(boxes.response.payload_json),
+                )
+            finally:
+                await server.close()
+
+    async def test_legacy_smartboxes_json_loads_with_default_appearance(self) -> None:
+        logger = self._logger()
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "smartboxes.json").write_text(
+                json.dumps(
+                    [
+                        {
+                            "BoxId": "legacy-box",
+                            "Name": "Legacy",
+                            "DisplayMode": 0,
+                            "Width": 320,
+                            "Height": 240,
+                            "PositionX": 0,
+                            "PositionY": 0,
+                            "Items": [],
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            secret = secrets.token_bytes(32)
+            server = create_host(auth_secret=secret, logger=logger, state_directory=directory)
+            await server.start(port=0)
+            try:
+                boxes = await self._send(server, secret, "box.list")
+                self.assertEqual(
+                    {
+                        "boxId": "legacy-box",
+                        "name": "Legacy",
+                        "displayMode": 0,
+                        "width": 320,
+                        "height": 240,
+                        "opacity": 0.85,
+                        "isCollapsed": False,
+                        "tintColor": None,
+                        "iconSize": 48,
+                        "items": [],
+                    },
+                    json.loads(boxes.response.payload_json)[0],
                 )
             finally:
                 await server.close()

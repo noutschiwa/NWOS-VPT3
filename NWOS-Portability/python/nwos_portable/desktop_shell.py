@@ -17,6 +17,8 @@ MODULE_ID = "nwos.desktopshell"
 
 _BOX_DISPLAY_MODES = {"hover": 0, "static": 1}
 _BOX_ITEM_KINDS = {"file": 0, "folder": 1, "shortcut": 2, "widget": 3}
+DEFAULT_OPACITY = 0.85
+DEFAULT_ICON_SIZE = 48
 
 
 @dataclass(slots=True)
@@ -36,6 +38,10 @@ class SmartBox:
     height: int = 240
     position_x: int = 0
     position_y: int = 0
+    opacity: float = DEFAULT_OPACITY
+    is_collapsed: bool = False
+    tint_color: str | None = None
+    icon_size: int = DEFAULT_ICON_SIZE
     items: list[BoxItem] = field(default_factory=list)
 
 
@@ -180,6 +186,10 @@ class DesktopShellModule:
                 height=self._record_integer(record, "Height"),
                 position_x=self._record_integer(record, "PositionX"),
                 position_y=self._record_integer(record, "PositionY"),
+                opacity=record.get("Opacity", DEFAULT_OPACITY),
+                is_collapsed=record.get("IsCollapsed", False),
+                tint_color=record.get("TintColor"),
+                icon_size=record.get("IconSize", DEFAULT_ICON_SIZE),
             )
             for item_data in items_data:
                 if not isinstance(item_data, dict):
@@ -212,6 +222,10 @@ class DesktopShellModule:
                 "Height": box.height,
                 "PositionX": box.position_x,
                 "PositionY": box.position_y,
+                "Opacity": box.opacity,
+                "IsCollapsed": box.is_collapsed,
+                "TintColor": box.tint_color,
+                "IconSize": box.icon_size,
                 "Items": [
                     {
                         "ItemId": item.item_id,
@@ -290,6 +304,10 @@ class DesktopShellModule:
             "displayMode": box.display_mode,
             "width": box.width,
             "height": box.height,
+            "opacity": box.opacity,
+            "isCollapsed": box.is_collapsed,
+            "tintColor": box.tint_color,
+            "iconSize": box.icon_size,
         }
         if include_items:
             result["items"] = [

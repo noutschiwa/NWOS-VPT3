@@ -32,6 +32,9 @@ public enum BoxItemKind
 /// </summary>
 public sealed class SmartBox
 {
+    public const double DefaultOpacity = 0.85;
+    public const int DefaultIconSize = 48;
+
     public string BoxId { get; }
     public string Name { get; set; }
     public BoxDisplayMode DisplayMode { get; set; } = BoxDisplayMode.Hover;
@@ -39,6 +42,10 @@ public sealed class SmartBox
     public int Height { get; set; } = 240;
     public int PositionX { get; set; }
     public int PositionY { get; set; }
+    public double Opacity { get; set; } = DefaultOpacity;
+    public bool IsCollapsed { get; set; }
+    public string? TintColor { get; set; }
+    public int IconSize { get; set; } = DefaultIconSize;
 
     // TODO(Phase 2, nach Grundgerüst): Passwortschutz mit sicherem Hashing
     // (z. B. PBKDF2) implementieren, bevor dieses Feld über die UI gesetzt

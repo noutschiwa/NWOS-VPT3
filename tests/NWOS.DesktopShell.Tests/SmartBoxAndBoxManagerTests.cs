@@ -45,6 +45,24 @@ public class SmartBoxTests
 public class BoxManagerTests
 {
     [Fact]
+    public async Task Legacy_smartboxes_json_loads_with_default_appearance()
+    {
+        var dir = CreateTempDir();
+        await File.WriteAllTextAsync(
+            Path.Combine(dir, "smartboxes.json"),
+            """[{"BoxId":"legacy-box","Name":"Legacy","DisplayMode":0,"Width":320,"Height":240,"PositionX":0,"PositionY":0,"Items":[]}]""");
+
+        var manager = new BoxManager(dir);
+        await manager.LoadAsync(CancellationToken.None);
+
+        Assert.True(manager.TryGetBox("legacy-box", out var box));
+        Assert.Equal(SmartBox.DefaultOpacity, box.Opacity);
+        Assert.False(box.IsCollapsed);
+        Assert.Null(box.TintColor);
+        Assert.Equal(SmartBox.DefaultIconSize, box.IconSize);
+    }
+
+    [Fact]
     public void CreateBox_makes_box_retrievable_by_id()
     {
         var manager = new BoxManager(CreateTempDir());
