@@ -4,8 +4,10 @@ import asyncio
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import json
+import math
 import os
 from pathlib import Path
+import re
 from typing import Any
 from uuid import uuid4
 
@@ -18,7 +20,13 @@ MODULE_ID = "nwos.desktopshell"
 _BOX_DISPLAY_MODES = {"hover": 0, "static": 1}
 _BOX_ITEM_KINDS = {"file": 0, "folder": 1, "shortcut": 2, "widget": 3}
 DEFAULT_OPACITY = 0.85
+MIN_OPACITY = 0.2
+MAX_OPACITY = 1.0
 DEFAULT_ICON_SIZE = 48
+MIN_ICON_SIZE = 16
+MAX_ICON_SIZE = 128
+MAX_NAME_LENGTH = 100
+_TINT_PATTERN = re.compile(r"#[0-9A-Fa-f]{6}")
 
 
 @dataclass(slots=True)
@@ -81,10 +89,33 @@ class DesktopShellModule:
             elif message.message_type == "icon.listStates":
                 result = dict(self._visibility_by_icon_id)
             elif message.message_type == "box.create":
-                name = self._string(payload, "name")
+                name = self._string(payload, "name").strip()
+                if len(name) > 100:
+                    raise ValueError("name darf höchstens 100 Zeichen haben.")
                 box = SmartBox(uuid4().hex, name)
                 self._boxes[box.box_id] = box
                 result = self._describe_box(box)
+                self._save_boxes()
+            elif message.message_type == "box.update":
+                box = self._get_box(payload)
+                self._apply_box_update(box, payload)
+                result = self._describe_box(box)
+                self._save_boxes()
+            elif message.message_type == "box.delete":
+                box = self._get_box(payload)
+                del self._boxes[box.box_id]
+                result = {"boxId": box.box_id, "deleted": True}
+                self._save_boxes()
+            elif message.message_type == "box.removeItem":
+                box = self._get_box(payload)
+                item_id = self._string(payload, "itemId")
+                remaining = [item for item in box.items if item.item_id != item_id]
+                if len(remaining) == len(box.items):
+                    raise ValueError(
+                        f"Eintrag {item_id!r} existiert nicht in Box {box.box_id!r}."
+                    )
+                box.items[:] = remaining
+                result = {"boxId": box.box_id, "itemId": item_id, "removed": True}
                 self._save_boxes()
             elif message.message_type == "box.list":
                 result = [
@@ -336,6 +367,80 @@ class DesktopShellModule:
             "displayName": result.display_name,
             "kind": result.kind,
         }
+
+    @staticmethod
+    def _valid_opacity(value: Any) -> bool:
+        return (
+            type(value) in (int, float)
+            and math.isfinite(value)
+            and MIN_OPACITY <= value <= MAX_OPACITY
+        )
+
+    @staticmethod
+    def _valid_icon_size(value: Any) -> bool:
+        return type(value) is int and MIN_ICON_SIZE <= value <= MAX_ICON_SIZE
+
+    @staticmethod
+    def _normalize_tint(value: Any) -> str | None:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError('tintColor muss "#RRGGBB" oder null sein.')
+        text = value.strip()
+        if not text:
+            return None
+        if not _TINT_PATTERN.fullmatch(text):
+            raise ValueError('tintColor muss "#RRGGBB" oder null sein.')
+        return text.upper()
+
+    @classmethod
+    def _apply_box_update(cls, box: SmartBox, payload: dict[str, Any]) -> None:
+        changes: dict[str, Any] = {}
+
+        if "name" in payload:
+            name = cls._string(payload, "name").strip()
+            if len(name) > MAX_NAME_LENGTH:
+                raise ValueError(f"name darf höchstens {MAX_NAME_LENGTH} Zeichen haben.")
+            changes["name"] = name
+
+        if "displayMode" in payload:
+            mode = payload["displayMode"]
+            if not isinstance(mode, str) or mode.casefold() not in _BOX_DISPLAY_MODES:
+                raise ValueError('displayMode muss "hover" oder "static" sein.')
+            changes["display_mode"] = _BOX_DISPLAY_MODES[mode.casefold()]
+
+        if "opacity" in payload:
+            opacity = payload["opacity"]
+            if not cls._valid_opacity(opacity):
+                raise ValueError(
+                    f"opacity muss eine Zahl von {MIN_OPACITY} bis {MAX_OPACITY} sein."
+                )
+            changes["opacity"] = float(opacity)
+
+        if "isCollapsed" in payload:
+            collapsed = payload["isCollapsed"]
+            if type(collapsed) is not bool:
+                raise ValueError("isCollapsed muss true oder false sein.")
+            changes["is_collapsed"] = collapsed
+
+        if "tintColor" in payload:
+            changes["tint_color"] = cls._normalize_tint(payload["tintColor"])
+
+        if "iconSize" in payload:
+            icon_size = payload["iconSize"]
+            if not cls._valid_icon_size(icon_size):
+                raise ValueError(
+                    f"iconSize muss eine ganze Zahl von {MIN_ICON_SIZE} bis {MAX_ICON_SIZE} sein."
+                )
+            changes["icon_size"] = icon_size
+
+        if not changes:
+            raise ValueError(
+                "box.update braucht mindestens eines der Felder name, displayMode, "
+                "opacity, isCollapsed, tintColor, iconSize."
+            )
+        for attribute, value in changes.items():
+            setattr(box, attribute, value)
 
     @staticmethod
     def _item_kind(value: Any) -> int:

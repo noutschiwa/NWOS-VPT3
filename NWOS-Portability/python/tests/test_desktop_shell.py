@@ -130,6 +130,116 @@ class PortableDesktopShellTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 await reloaded.close()
 
+    async def test_box_update_delete_and_remove_item_validate_and_persist(self) -> None:
+        logger = self._logger()
+        with tempfile.TemporaryDirectory() as directory:
+            secret = secrets.token_bytes(32)
+            server = create_host(auth_secret=secret, logger=logger, state_directory=directory)
+            await server.start(port=0)
+            try:
+                created = await self._send(server, secret, "box.create", {"name": "Arbeit"})
+                box = json.loads(created.response.payload_json)
+                updated = await self._send(
+                    server,
+                    secret,
+                    "box.update",
+                    {
+                        "boxId": box["boxId"],
+                        "name": "Projekte",
+                        "opacity": 0.5,
+                        "isCollapsed": True,
+                        "tintColor": "#3a7bd5",
+                        "iconSize": 64,
+                        "displayMode": "static",
+                    },
+                )
+                updated_box = json.loads(updated.response.payload_json)
+                self.assertEqual("Projekte", updated_box["name"])
+                self.assertEqual(0.5, updated_box["opacity"])
+                self.assertIs(True, updated_box["isCollapsed"])
+                self.assertEqual("#3A7BD5", updated_box["tintColor"])
+                self.assertEqual(64, updated_box["iconSize"])
+
+                added = await self._send(
+                    server,
+                    secret,
+                    "box.addItem",
+                    {
+                        "boxId": box["boxId"],
+                        "sourcePath": str(Path(directory) / "reference.txt"),
+                        "kind": "File",
+                    },
+                )
+                item_id = json.loads(added.response.payload_json)["itemId"]
+                removed = await self._send(
+                    server,
+                    secret,
+                    "box.removeItem",
+                    {"boxId": box["boxId"], "itemId": item_id},
+                )
+                self.assertIs(True, json.loads(removed.response.payload_json)["removed"])
+                stored = json.loads(
+                    (Path(directory) / "smartboxes.json").read_text(encoding="utf-8")
+                )[0]
+                self.assertEqual(0.5, stored["Opacity"])
+                self.assertEqual([], stored["Items"])
+            finally:
+                await server.close()
+
+            reloaded = create_host(auth_secret=secret, logger=logger, state_directory=directory)
+            await reloaded.start(port=0)
+            try:
+                listed = await self._send(reloaded, secret, "box.list")
+                self.assertEqual(
+                    "Projekte",
+                    json.loads(listed.response.payload_json)[0]["name"],
+                )
+                deleted = await self._send(
+                    reloaded, secret, "box.delete", {"boxId": box["boxId"]}
+                )
+                self.assertIs(True, json.loads(deleted.response.payload_json)["deleted"])
+            finally:
+                await reloaded.close()
+
+    async def test_box_mutations_reject_unknown_boxes_and_invalid_values(self) -> None:
+        logger = self._logger()
+        with tempfile.TemporaryDirectory() as directory:
+            secret = secrets.token_bytes(32)
+            server = create_host(auth_secret=secret, logger=logger, state_directory=directory)
+            await server.start(port=0)
+            try:
+                created = await self._send(server, secret, "box.create", {"name": "Arbeit"})
+                box = json.loads(created.response.payload_json)
+                unknown = await self._send(
+                    server,
+                    secret,
+                    "box.update",
+                    {"boxId": "missing", "opacity": 0.5},
+                )
+                self.assertEqual(ModuleMessageOutcome.MODULE_FAILURE, unknown.outcome)
+
+                invalid = await self._send(
+                    server,
+                    secret,
+                    "box.update",
+                    {"boxId": box["boxId"], "name": "Changed", "opacity": 0.1},
+                )
+                self.assertEqual(ModuleMessageOutcome.MODULE_FAILURE, invalid.outcome)
+                listed = await self._send(server, secret, "box.list")
+                current = json.loads(listed.response.payload_json)[0]
+                self.assertEqual("Arbeit", current["name"])
+                self.assertEqual(0.85, current["opacity"])
+
+                missing_item = await self._send(
+                    server,
+                    secret,
+                    "box.removeItem",
+                    {"boxId": box["boxId"], "itemId": "missing"},
+                )
+                self.assertEqual(ModuleMessageOutcome.MODULE_FAILURE, missing_item.outcome)
+            finally:
+                await server.close()
+
     async def test_global_search_requires_explicit_index_rebuild(self) -> None:
         logger = self._logger()
         with tempfile.TemporaryDirectory() as directory:

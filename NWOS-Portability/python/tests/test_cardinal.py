@@ -70,6 +70,25 @@ class TaskRouterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ModuleMessageOutcome.DENIED, result.outcome)
         self.assertIn("FILE_SYSTEM_WRITE", result.reason)
 
+    async def test_box_update_delete_and_remove_item_require_write_scope(self) -> None:
+        for message_type in ("box.update", "box.delete", "box.removeItem"):
+            with self.subTest(message_type=message_type):
+                registry = ModuleRegistry()
+                registry.grant_external_scope("nwos.desktop", PermissionScope.NONE)
+                registry.register("nwos.desktopshell", lambda _: asyncio.sleep(0))
+
+                result = await TaskRouter(registry, self.logger).route(
+                    message(
+                        source="nwos.desktop",
+                        target="nwos.desktopshell",
+                        kind=message_type,
+                        scope=PermissionScope.NONE,
+                    )
+                )
+
+                self.assertEqual(ModuleMessageOutcome.DENIED, result.outcome)
+                self.assertIn("FILE_SYSTEM_WRITE", result.reason)
+
     async def test_dispatches_and_returns_handler_response(self) -> None:
         registry = ModuleRegistry()
         registry.grant_external_scope("nwos.desktop", PermissionScope.FILE_SYSTEM_READ)

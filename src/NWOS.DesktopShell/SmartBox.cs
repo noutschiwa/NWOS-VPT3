@@ -32,8 +32,13 @@ public enum BoxItemKind
 /// </summary>
 public sealed class SmartBox
 {
+    public const double MinOpacity = 0.2;
+    public const double MaxOpacity = 1.0;
     public const double DefaultOpacity = 0.85;
+    public const int MinIconSize = 16;
+    public const int MaxIconSize = 128;
     public const int DefaultIconSize = 48;
+    public const int MaxNameLength = 100;
 
     public string BoxId { get; }
     public string Name { get; set; }
@@ -46,6 +51,34 @@ public sealed class SmartBox
     public bool IsCollapsed { get; set; }
     public string? TintColor { get; set; }
     public int IconSize { get; set; } = DefaultIconSize;
+
+    public static bool IsValidOpacity(double value) =>
+        !double.IsNaN(value) && !double.IsInfinity(value)
+        && value >= MinOpacity && value <= MaxOpacity;
+
+    public static bool IsValidIconSize(int value) =>
+        value >= MinIconSize && value <= MaxIconSize;
+
+    public static bool IsValidName(string? value) =>
+        !string.IsNullOrWhiteSpace(value) && value.Length <= MaxNameLength;
+
+    public static bool TryNormalizeTintColor(string? value, out string? normalized)
+    {
+        normalized = null;
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return true;
+        }
+
+        var text = value.Trim();
+        if (text.Length != 7 || text[0] != '#' || !text.Skip(1).All(Uri.IsHexDigit))
+        {
+            return false;
+        }
+
+        normalized = text.ToUpperInvariant();
+        return true;
+    }
 
     // TODO(Phase 2, nach Grundgerüst): Passwortschutz mit sicherem Hashing
     // (z. B. PBKDF2) implementieren, bevor dieses Feld über die UI gesetzt

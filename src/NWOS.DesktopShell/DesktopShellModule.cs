@@ -17,6 +17,9 @@ namespace NWOS.DesktopShell;
 ///   - "icon.toggleVisibility"  { "iconId": string }
 ///   - "box.create"             { "name": string }
 ///   - "box.addItem"            { "boxId": string, "sourcePath": string, "kind": string }
+///   - "box.update"             { "boxId": string, appearance fields }
+///   - "box.delete"             { "boxId": string }
+///   - "box.removeItem"         { "boxId": string, "itemId": string }
 ///   - "box.search"             { "boxId": string, "query": string }
 ///   - "search.global"          { "query": string }
 ///   - "search.rebuildIndex"    { "rootDirectory": string }
@@ -86,7 +89,13 @@ public sealed class DesktopShellModule : IModule
                 isVisible = _iconVisibility.ToggleVisibility(root.GetProperty("iconId").GetString()!),
             },
 
-            "box.create" => DescribeBox(_boxManager.CreateBox(root.GetProperty("name").GetString()!)),
+            "box.create" => HandleBoxCreate(root),
+
+            "box.update" => HandleBoxUpdate(root),
+
+            "box.delete" => HandleBoxDelete(root),
+
+            "box.removeItem" => HandleRemoveItem(root),
 
             "icon.listStates" => _iconVisibility.GetAllStates(),
 
@@ -97,6 +106,10 @@ public sealed class DesktopShellModule : IModule
                 b.DisplayMode,
                 b.Width,
                 b.Height,
+                b.Opacity,
+                b.IsCollapsed,
+                b.TintColor,
+                b.IconSize,
                 Items = b.Items.Select(i => new { i.ItemId, i.SourcePath, i.Kind }).ToList(),
             }).ToList(),
 
@@ -113,7 +126,8 @@ public sealed class DesktopShellModule : IModule
 
         // Änderungen sofort sichern: der Zustand darf nicht davon abhängen, dass
         // Cardinal später sauber beendet wird (Abschnitt 36).
-        if (message.MessageType is "icon.toggleVisibility" or "box.create" or "box.addItem")
+        if (message.MessageType is "icon.toggleVisibility" or "box.create" or "box.addItem"
+            or "box.update" or "box.delete" or "box.removeItem")
         {
             await _iconVisibility.SaveAsync(cancellationToken);
             await _boxManager.SaveAsync(cancellationToken);
@@ -143,6 +157,150 @@ public sealed class DesktopShellModule : IModule
         return item;
     }
 
+    private object HandleBoxCreate(JsonElement root)
+    {
+        var name = root.GetProperty("name").GetString();
+        if (!SmartBox.IsValidName(name))
+        {
+            throw new ArgumentException(
+                $"name muss eine nicht-leere Zeichenkette mit höchstens {SmartBox.MaxNameLength} Zeichen sein.");
+        }
+
+        return DescribeBox(_boxManager.CreateBox(name!.Trim()));
+    }
+
+    private SmartBox FindBox(JsonElement root)
+    {
+        var boxId = root.GetProperty("boxId").GetString();
+        if (string.IsNullOrWhiteSpace(boxId) || !_boxManager.TryGetBox(boxId, out var box))
+        {
+            throw new InvalidOperationException($"Box '{boxId}' existiert nicht.");
+        }
+
+        return box;
+    }
+
+    private object HandleBoxUpdate(JsonElement root)
+    {
+        var box = FindBox(root);
+        string? newName = null;
+        double? newOpacity = null;
+        bool? newCollapsed = null;
+        string? newTint = null;
+        var tintSpecified = false;
+        int? newIconSize = null;
+        BoxDisplayMode? newDisplayMode = null;
+        var changed = false;
+
+        if (root.TryGetProperty("name", out var nameElement))
+        {
+            var value = nameElement.ValueKind == JsonValueKind.String ? nameElement.GetString() : null;
+            if (!SmartBox.IsValidName(value))
+            {
+                throw new ArgumentException(
+                    $"name muss eine nicht-leere Zeichenkette mit höchstens {SmartBox.MaxNameLength} Zeichen sein.");
+            }
+            newName = value!.Trim();
+            changed = true;
+        }
+
+        if (root.TryGetProperty("opacity", out var opacityElement))
+        {
+            if (opacityElement.ValueKind != JsonValueKind.Number
+                || !opacityElement.TryGetDouble(out var value)
+                || !SmartBox.IsValidOpacity(value))
+            {
+                throw new ArgumentException(
+                    $"opacity muss eine Zahl von {SmartBox.MinOpacity} bis {SmartBox.MaxOpacity} sein.");
+            }
+            newOpacity = value;
+            changed = true;
+        }
+
+        if (root.TryGetProperty("isCollapsed", out var collapsedElement))
+        {
+            if (collapsedElement.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            {
+                throw new ArgumentException("isCollapsed muss true oder false sein.");
+            }
+            newCollapsed = collapsedElement.GetBoolean();
+            changed = true;
+        }
+
+        if (root.TryGetProperty("tintColor", out var tintElement))
+        {
+            if (tintElement.ValueKind is not (JsonValueKind.String or JsonValueKind.Null)
+                || !SmartBox.TryNormalizeTintColor(tintElement.GetString(), out newTint))
+            {
+                throw new ArgumentException("tintColor muss \"#RRGGBB\" oder null sein.");
+            }
+            tintSpecified = true;
+            changed = true;
+        }
+
+        if (root.TryGetProperty("iconSize", out var iconSizeElement))
+        {
+            if (iconSizeElement.ValueKind != JsonValueKind.Number
+                || !iconSizeElement.TryGetInt32(out var value)
+                || !SmartBox.IsValidIconSize(value))
+            {
+                throw new ArgumentException(
+                    $"iconSize muss eine ganze Zahl von {SmartBox.MinIconSize} bis {SmartBox.MaxIconSize} sein.");
+            }
+            newIconSize = value;
+            changed = true;
+        }
+
+        if (root.TryGetProperty("displayMode", out var modeElement))
+        {
+            newDisplayMode = modeElement.ValueKind == JsonValueKind.String
+                ? modeElement.GetString()?.ToLowerInvariant() switch
+                {
+                    "hover" => BoxDisplayMode.Hover,
+                    "static" => BoxDisplayMode.Static,
+                    _ => null,
+                }
+                : null;
+            if (newDisplayMode is null)
+            {
+                throw new ArgumentException("displayMode muss \"hover\" oder \"static\" sein.");
+            }
+            changed = true;
+        }
+
+        if (!changed)
+        {
+            throw new ArgumentException(
+                "box.update braucht mindestens ein unterstütztes Feld: name, opacity, isCollapsed, tintColor, iconSize oder displayMode.");
+        }
+
+        if (newName is not null) box.Name = newName;
+        if (newOpacity is not null) box.Opacity = newOpacity.Value;
+        if (newCollapsed is not null) box.IsCollapsed = newCollapsed.Value;
+        if (tintSpecified) box.TintColor = newTint;
+        if (newIconSize is not null) box.IconSize = newIconSize.Value;
+        if (newDisplayMode is not null) box.DisplayMode = newDisplayMode.Value;
+        return DescribeBox(box);
+    }
+
+    private object HandleBoxDelete(JsonElement root)
+    {
+        var box = FindBox(root);
+        _boxManager.DeleteBox(box.BoxId);
+        return new { boxId = box.BoxId, deleted = true };
+    }
+
+    private object HandleRemoveItem(JsonElement root)
+    {
+        var box = FindBox(root);
+        var itemId = root.GetProperty("itemId").GetString();
+        if (string.IsNullOrWhiteSpace(itemId) || !box.RemoveItem(itemId))
+        {
+            throw new InvalidOperationException($"Eintrag '{itemId}' existiert nicht in Box '{box.BoxId}'.");
+        }
+        return new { boxId = box.BoxId, itemId, removed = true };
+    }
+
     private object HandleBoxSearch(JsonElement root)
     {
         var boxId = root.GetProperty("boxId").GetString()!;
@@ -169,5 +327,9 @@ public sealed class DesktopShellModule : IModule
         box.DisplayMode,
         box.Width,
         box.Height,
+        box.Opacity,
+        box.IsCollapsed,
+        box.TintColor,
+        box.IconSize,
     };
 }
