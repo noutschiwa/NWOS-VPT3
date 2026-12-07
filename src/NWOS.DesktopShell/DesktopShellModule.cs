@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using NWOS.Contracts;
 using NWOS.Settings;
@@ -35,6 +36,7 @@ public sealed class DesktopShellModule : IModule
     private readonly BoxManager _boxManager;
     private readonly SearchIndex _searchIndex;
     private readonly SettingsStore _settings;
+    private readonly ConcurrentDictionary<string, byte> _unlockedBoxIds = new(StringComparer.Ordinal);
 
     private bool _started;
 
@@ -50,6 +52,7 @@ public sealed class DesktopShellModule : IModule
     {
         await _iconVisibility.LoadAsync(cancellationToken);
         await _boxManager.LoadAsync(cancellationToken);
+        _unlockedBoxIds.Clear();
         // Bewusst KEIN automatischer Such-Index-Rebuild beim Start: ein
         // vollständiger Reindex ist teuer (Performance-Grundsatz, Abschnitt 35)
         // und der Wurzelordner ist noch nicht konfiguriert. Wird explizit über
@@ -95,6 +98,10 @@ public sealed class DesktopShellModule : IModule
 
             "box.delete" => HandleBoxDelete(root),
 
+            "box.unlock" => await HandleBoxUnlockAsync(root, cancellationToken),
+
+            "box.lock" => HandleBoxLock(root),
+
             "box.removeItem" => HandleRemoveItem(root),
 
             "icon.listStates" => _iconVisibility.GetAllStates(),
@@ -110,7 +117,11 @@ public sealed class DesktopShellModule : IModule
                 b.IsCollapsed,
                 b.TintColor,
                 b.IconSize,
-                Items = b.Items.Select(i => new { i.ItemId, i.SourcePath, i.Kind }).ToList(),
+                hasPassword = b.HasPassword,
+                isLocked = b.HasPassword && !_unlockedBoxIds.ContainsKey(b.BoxId),
+                Items = b.HasPassword && !_unlockedBoxIds.ContainsKey(b.BoxId)
+                    ? Array.Empty<object>()
+                    : b.Items.Select(i => (object)new { i.ItemId, i.SourcePath, i.Kind }).ToArray(),
             }).ToList(),
 
             "box.addItem" => HandleAddItem(root),
@@ -151,6 +162,7 @@ public sealed class DesktopShellModule : IModule
         {
             throw new InvalidOperationException($"Box '{boxId}' existiert nicht.");
         }
+        EnsureBoxUnlocked(box);
 
         var kind = Enum.Parse<BoxItemKind>(root.GetProperty("kind").GetString()!, ignoreCase: true);
         var item = box.AddItem(root.GetProperty("sourcePath").GetString()!, kind);
@@ -191,6 +203,31 @@ public sealed class DesktopShellModule : IModule
         int? newIconSize = null;
         BoxDisplayMode? newDisplayMode = null;
         var changed = false;
+        var passwordSpecified = root.TryGetProperty("password", out var passwordElement);
+        string? newPassword = null;
+
+        if (passwordSpecified)
+        {
+            if (passwordElement.ValueKind == JsonValueKind.String)
+            {
+                newPassword = passwordElement.GetString();
+                if (newPassword is null
+                    || newPassword.Length is < SmartBox.PasswordMinLength or > SmartBox.PasswordMaxLength)
+                {
+                    throw new ArgumentException(
+                        $"Das Passwort muss {SmartBox.PasswordMinLength} bis {SmartBox.PasswordMaxLength} Zeichen lang sein.");
+                }
+            }
+            else if (passwordElement.ValueKind != JsonValueKind.Null)
+            {
+                throw new ArgumentException("password muss eine Zeichenkette oder null sein.");
+            }
+
+            if (box.HasPassword && !_unlockedBoxIds.ContainsKey(box.BoxId))
+            {
+                throw new UnauthorizedAccessException("Die Box ist gesperrt. Entsperre sie zuerst.");
+            }
+        }
 
         if (root.TryGetProperty("name", out var nameElement))
         {
@@ -268,10 +305,10 @@ public sealed class DesktopShellModule : IModule
             changed = true;
         }
 
-        if (!changed)
+        if (!changed && !passwordSpecified)
         {
             throw new ArgumentException(
-                "box.update braucht mindestens ein unterstütztes Feld: name, opacity, isCollapsed, tintColor, iconSize oder displayMode.");
+                "box.update braucht mindestens ein unterstütztes Feld: name, opacity, isCollapsed, tintColor, iconSize, displayMode oder password.");
         }
 
         if (newName is not null) box.Name = newName;
@@ -280,6 +317,11 @@ public sealed class DesktopShellModule : IModule
         if (tintSpecified) box.TintColor = newTint;
         if (newIconSize is not null) box.IconSize = newIconSize.Value;
         if (newDisplayMode is not null) box.DisplayMode = newDisplayMode.Value;
+        if (passwordSpecified)
+        {
+            box.SetPassword(newPassword);
+            _unlockedBoxIds.TryRemove(box.BoxId, out _);
+        }
         return DescribeBox(box);
     }
 
@@ -287,12 +329,59 @@ public sealed class DesktopShellModule : IModule
     {
         var box = FindBox(root);
         _boxManager.DeleteBox(box.BoxId);
+        _unlockedBoxIds.TryRemove(box.BoxId, out _);
         return new { boxId = box.BoxId, deleted = true };
+    }
+
+    private async Task<object> HandleBoxUnlockAsync(
+        JsonElement root,
+        CancellationToken cancellationToken)
+    {
+        var box = FindBox(root);
+        var password = root.TryGetProperty("password", out var passwordElement)
+            && passwordElement.ValueKind == JsonValueKind.String
+                ? passwordElement.GetString()
+                : null;
+        if (password is null || password.Length > SmartBox.PasswordMaxLength)
+        {
+            throw new ArgumentException(
+                $"password muss eine Zeichenkette mit höchstens {SmartBox.PasswordMaxLength} Zeichen sein.");
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        if (box.PasswordLockoutUntilUtc is { } lockoutUntil && lockoutUntil > now)
+        {
+            throw new UnauthorizedAccessException("Zu viele Fehlversuche. Bitte warte 30 Sekunden.");
+        }
+
+        if (!box.HasPassword || box.VerifyPassword(password))
+        {
+            _unlockedBoxIds.TryAdd(box.BoxId, 0);
+            box.ResetPasswordFailures();
+            await _boxManager.SaveAsync(cancellationToken);
+            return new { boxId = box.BoxId, unlocked = true };
+        }
+
+        var isLockedOut = box.RecordFailedPasswordAttempt(now);
+        await _boxManager.SaveAsync(cancellationToken);
+        if (isLockedOut)
+        {
+            throw new UnauthorizedAccessException("Zu viele Fehlversuche. Bitte warte 30 Sekunden.");
+        }
+        throw new UnauthorizedAccessException("Das Passwort ist falsch.");
+    }
+
+    private object HandleBoxLock(JsonElement root)
+    {
+        var box = FindBox(root);
+        _unlockedBoxIds.TryRemove(box.BoxId, out _);
+        return new { boxId = box.BoxId, locked = box.HasPassword };
     }
 
     private object HandleRemoveItem(JsonElement root)
     {
         var box = FindBox(root);
+        EnsureBoxUnlocked(box);
         var itemId = root.GetProperty("itemId").GetString();
         if (string.IsNullOrWhiteSpace(itemId) || !box.RemoveItem(itemId))
         {
@@ -310,7 +399,17 @@ public sealed class DesktopShellModule : IModule
         }
 
         var query = root.TryGetProperty("query", out var q) ? q.GetString() ?? string.Empty : string.Empty;
-        return box.SearchContent(query).ToList();
+        return box.HasPassword && !_unlockedBoxIds.ContainsKey(box.BoxId)
+            ? new List<BoxItem>()
+            : box.SearchContent(query).ToList();
+    }
+
+    private void EnsureBoxUnlocked(SmartBox box)
+    {
+        if (box.HasPassword && !_unlockedBoxIds.ContainsKey(box.BoxId))
+        {
+            throw new UnauthorizedAccessException("Die Box ist gesperrt. Entsperre sie zuerst.");
+        }
     }
 
     private async Task<object> HandleRebuildIndexAsync(JsonElement root, CancellationToken cancellationToken)
@@ -320,7 +419,7 @@ public sealed class DesktopShellModule : IModule
         return new { entryCount = _searchIndex.EntryCount };
     }
 
-    private static object DescribeBox(SmartBox box) => new
+    private object DescribeBox(SmartBox box) => new
     {
         box.BoxId,
         box.Name,
@@ -331,5 +430,7 @@ public sealed class DesktopShellModule : IModule
         box.IsCollapsed,
         box.TintColor,
         box.IconSize,
+        hasPassword = box.HasPassword,
+        isLocked = box.HasPassword && !_unlockedBoxIds.ContainsKey(box.BoxId),
     };
 }

@@ -94,6 +94,8 @@ class TaskRouter:
         "box.update": PermissionScope.FILE_SYSTEM_WRITE,
         "box.delete": PermissionScope.FILE_SYSTEM_WRITE,
         "box.removeItem": PermissionScope.FILE_SYSTEM_WRITE,
+        "box.unlock": PermissionScope.FILE_SYSTEM_WRITE,
+        "box.lock": PermissionScope.FILE_SYSTEM_WRITE,
         "search.rebuildIndex": PermissionScope.FILE_SYSTEM_WRITE,
         "icon.listStates": PermissionScope.FILE_SYSTEM_READ,
         "box.list": PermissionScope.FILE_SYSTEM_READ,

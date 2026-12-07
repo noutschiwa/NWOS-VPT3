@@ -127,6 +127,83 @@ public class DesktopShellModuleTests
     }
 
     [Fact]
+    public async Task Password_protects_box_contents_without_persisting_or_returning_plaintext()
+    {
+        const string password = "NWOS-test-password";
+        var module = CreateSut(out var directory);
+        await module.StartAsync(CancellationToken.None);
+        var created = await Send(module, "box.create", new { name = "Privat" });
+        var boxId = created.GetProperty("boxId").GetString()!;
+        await Send(module, "box.addItem", new
+        {
+            boxId,
+            sourcePath = @"C:\temp\private.txt",
+            kind = "File",
+        });
+
+        var protectedBox = await Send(module, "box.update", new { boxId, password });
+        Assert.True(protectedBox.GetProperty("hasPassword").GetBoolean());
+        Assert.True(protectedBox.GetProperty("isLocked").GetBoolean());
+        var lockedList = await Send(module, "box.list", new { });
+        Assert.Empty(lockedList[0].GetProperty("items").EnumerateArray());
+        var lockedSearch = await Send(module, "box.search", new { boxId, query = "" });
+        Assert.Empty(lockedSearch.EnumerateArray());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => Send(module, "box.addItem", new
+            {
+                boxId,
+                sourcePath = @"C:\temp\blocked.txt",
+                kind = "File",
+            }));
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => Send(module, "box.unlock", new { boxId, password = "wrong-password" }));
+        var unlocked = await Send(module, "box.unlock", new { boxId, password });
+        Assert.True(unlocked.GetProperty("unlocked").GetBoolean());
+        var openList = await Send(module, "box.list", new { });
+        Assert.Single(openList[0].GetProperty("items").EnumerateArray());
+        Assert.DoesNotContain(password, protectedBox.GetRawText(), StringComparison.Ordinal);
+        Assert.DoesNotContain(password, openList.GetRawText(), StringComparison.Ordinal);
+
+        await Send(module, "box.lock", new { boxId });
+        var relockedList = await Send(module, "box.list", new { });
+        Assert.Empty(relockedList[0].GetProperty("items").EnumerateArray());
+        var storedJson = await File.ReadAllTextAsync(Path.Combine(directory, "smartboxes.json"));
+        Assert.DoesNotContain(password, storedJson, StringComparison.Ordinal);
+        using var stored = JsonDocument.Parse(storedJson);
+        Assert.Equal(16, Convert.FromBase64String(stored.RootElement[0]
+            .GetProperty("PasswordSalt").GetString()!).Length);
+        Assert.Equal(32, Convert.FromBase64String(stored.RootElement[0]
+            .GetProperty("PasswordHash").GetString()!).Length);
+        await module.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Password_unlock_is_rate_limited_and_lockout_is_persisted()
+    {
+        var module = CreateSut(out var directory);
+        await module.StartAsync(CancellationToken.None);
+        var created = await Send(module, "box.create", new { name = "Privat" });
+        var boxId = created.GetProperty("boxId").GetString()!;
+        await Send(module, "box.update", new { boxId, password = "NWOS-test-password" });
+
+        for (var attempt = 0; attempt < SmartBox.MaxFailedPasswordAttempts; attempt++)
+        {
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(
+                () => Send(module, "box.unlock", new { boxId, password = "wrong-password" }));
+        }
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => Send(module, "box.unlock", new { boxId, password = "NWOS-test-password" }));
+        using var stored = JsonDocument.Parse(
+            await File.ReadAllTextAsync(Path.Combine(directory, "smartboxes.json")));
+        Assert.NotEqual(
+            JsonValueKind.Null,
+            stored.RootElement[0].GetProperty("PasswordLockoutUntilUtc").ValueKind);
+        await module.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
     public async Task Unknown_message_type_throws_instead_of_silently_ignoring()
     {
         var module = CreateSut(out _);

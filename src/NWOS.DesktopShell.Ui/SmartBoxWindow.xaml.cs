@@ -8,14 +8,20 @@ namespace NWOS.DesktopShell.Ui;
 public partial class SmartBoxWindow : Window
 {
     private readonly Func<string, bool, Task<bool>> _saveCollapsedState;
+    private readonly Func<string, string, Task<IReadOnlyList<string>?>> _unlockBox;
+    private readonly Func<string, Task<bool>> _lockBox;
 
     public SmartBoxWindow(
         BoxViewModel viewModel,
-        Func<string, bool, Task<bool>> saveCollapsedState)
+        Func<string, bool, Task<bool>> saveCollapsedState,
+        Func<string, string, Task<IReadOnlyList<string>?>> unlockBox,
+        Func<string, Task<bool>> lockBox)
     {
         InitializeComponent();
         DataContext = viewModel;
         _saveCollapsedState = saveCollapsedState;
+        _unlockBox = unlockBox;
+        _lockBox = lockBox;
         ApplyBackground(viewModel);
         viewModel.PropertyChanged += (_, args) =>
         {
@@ -66,6 +72,64 @@ public partial class SmartBoxWindow : Window
                     "NWOS Box",
                     MessageBoxButton.OK,
                     MessageBoxImage.Warning);
+            }
+
+            private async void UnlockButton_Click(object sender, RoutedEventArgs e)
+            {
+                if (DataContext is not BoxViewModel viewModel)
+                {
+                    return;
+                }
+
+                try
+                {
+                    var items = await _unlockBox(viewModel.BoxId, UnlockPasswordBox.Password);
+                    UnlockPasswordBox.Clear();
+                    if (items is null)
+                    {
+                        MessageBox.Show(
+                            this,
+                            "Die Box konnte nicht entsperrt werden. Prüfe das Passwort oder warte nach zu vielen Fehlversuchen.",
+                            "NWOS Box",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Warning);
+                        return;
+                    }
+
+                    viewModel.Items.Clear();
+                    foreach (var item in items)
+                    {
+                        viewModel.Items.Add(new BoxItemViewModel(item));
+                    }
+                    viewModel.IsLocked = false;
+                }
+                catch (Exception error)
+                {
+                    UnlockPasswordBox.Clear();
+                    MessageBox.Show(
+                        this,
+                        $"Die Box konnte nicht entsperrt werden.\n\n{error.Message}",
+                        "NWOS Box",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Error);
+                }
+            }
+
+            private async void LockButton_Click(object sender, RoutedEventArgs e)
+            {
+                if (DataContext is not BoxViewModel viewModel || !await _lockBox(viewModel.BoxId))
+                {
+                    MessageBox.Show(
+                        this,
+                        "Die Box konnte nicht gesperrt werden.",
+                        "NWOS Box",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                    return;
+                }
+
+                viewModel.Items.Clear();
+                viewModel.IsLocked = true;
             }
         }
         catch (Exception error)

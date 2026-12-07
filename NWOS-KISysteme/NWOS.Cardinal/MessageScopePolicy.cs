@@ -16,7 +16,8 @@ public static class MessageScopePolicy
         "cardinal.chat" => PermissionScope.None,
 
         "icon.toggleVisibility" or "box.create" or "box.addItem" or "box.update"
-            or "box.delete" or "box.removeItem" or "search.rebuildIndex"
+            or "box.delete" or "box.removeItem" or "box.unlock" or "box.lock"
+            or "search.rebuildIndex"
             => PermissionScope.FileSystemWrite,
         "icon.listStates" or "box.list" or "box.search" or "search.global" or "alice.systemCheck"
             => PermissionScope.FileSystemRead,

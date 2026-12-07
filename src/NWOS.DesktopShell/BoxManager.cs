@@ -59,6 +59,12 @@ public sealed class BoxManager
                 TintColor = record.TintColor,
                 IconSize = record.IconSize,
             };
+            box.RestorePassword(
+                record.PasswordSalt,
+                record.PasswordHash,
+                record.PasswordIterations,
+                record.FailedPasswordAttempts,
+                record.PasswordLockoutUntilUtc);
 
             foreach (var item in record.Items)
             {
@@ -84,6 +90,11 @@ public sealed class BoxManager
             IsCollapsed = b.IsCollapsed,
             TintColor = b.TintColor,
             IconSize = b.IconSize,
+            PasswordSalt = b.PasswordSaltBase64,
+            PasswordHash = b.PasswordHashBase64,
+            PasswordIterations = b.HasPassword ? SmartBox.PasswordIterations : 0,
+            FailedPasswordAttempts = b.FailedPasswordAttempts,
+            PasswordLockoutUntilUtc = b.PasswordLockoutUntilUtc,
             Items = b.Items.ToList(),
         }).ToList();
 
@@ -104,6 +115,11 @@ public sealed class BoxManager
         public bool IsCollapsed { get; init; }
         public string? TintColor { get; init; }
         public int IconSize { get; init; } = SmartBox.DefaultIconSize;
+        public string? PasswordSalt { get; init; }
+        public string? PasswordHash { get; init; }
+        public int PasswordIterations { get; init; }
+        public int FailedPasswordAttempts { get; init; }
+        public DateTimeOffset? PasswordLockoutUntilUtc { get; init; }
         public List<BoxItem> Items { get; init; } = new();
     }
 }

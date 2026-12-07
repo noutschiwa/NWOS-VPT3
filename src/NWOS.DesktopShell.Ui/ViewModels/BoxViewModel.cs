@@ -57,6 +57,20 @@ public sealed class BoxViewModel : ObservableObject
         set => SetField(ref _iconSize, Math.Clamp(value, 16, 128));
     }
 
+    private bool _hasPassword;
+    public bool HasPassword
+    {
+        get => _hasPassword;
+        set => SetField(ref _hasPassword, value);
+    }
+
+    private bool _isLocked;
+    public bool IsLocked
+    {
+        get => _isLocked;
+        set => SetField(ref _isLocked, value);
+    }
+
     private string _displayMode;
     public string DisplayMode
     {
@@ -92,7 +106,9 @@ public sealed class BoxViewModel : ObservableObject
         bool isCollapsed = false,
         string? tintColor = null,
         int iconSize = 48,
-        string displayMode = "hover")
+        string displayMode = "hover",
+        bool hasPassword = false,
+        bool isLocked = false)
     {
         BoxId = boxId;
         _name = name;
@@ -101,5 +117,7 @@ public sealed class BoxViewModel : ObservableObject
         _tintColor = tintColor;
         _iconSize = Math.Clamp(iconSize, 16, 128);
         _displayMode = displayMode;
+        _hasPassword = hasPassword;
+        _isLocked = isLocked;
     }
 }

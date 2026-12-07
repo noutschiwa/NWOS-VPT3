@@ -71,7 +71,13 @@ class TaskRouterTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("FILE_SYSTEM_WRITE", result.reason)
 
     async def test_box_update_delete_and_remove_item_require_write_scope(self) -> None:
-        for message_type in ("box.update", "box.delete", "box.removeItem"):
+        for message_type in (
+            "box.update",
+            "box.delete",
+            "box.removeItem",
+            "box.unlock",
+            "box.lock",
+        ):
             with self.subTest(message_type=message_type):
                 registry = ModuleRegistry()
                 registry.grant_external_scope("nwos.desktop", PermissionScope.NONE)

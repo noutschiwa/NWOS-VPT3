@@ -4,6 +4,7 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using NWOS.ConfigSetup;
 
 namespace NWOS.DesktopShell.Ui;
@@ -16,6 +17,11 @@ public sealed class BoxAppearanceSettingsItem
     public string? TintColor { get; set; }
     public string IconSizeText { get; set; } = "48";
     public string DisplayMode { get; set; } = "hover";
+    public bool HasPassword { get; set; }
+    public bool IsLocked { get; set; }
+    public string PasswordStatus => !HasPassword
+        ? "Kein Box-Sichtschutz eingerichtet."
+        : IsLocked ? "Passwortschutz aktiv – Box ist gesperrt." : "Passwortschutz aktiv – Box ist entsperrt.";
 }
 
 public partial class NwosSettingsPanel : UserControl
@@ -142,6 +148,10 @@ public partial class NwosSettingsPanel : UserControl
                         : null,
                 IconSizeText = iconSize.ToString(CultureInfo.InvariantCulture),
                 DisplayMode = displayMode,
+                HasPassword = box.TryGetProperty("hasPassword", out var hasPasswordValue)
+                    && hasPasswordValue.ValueKind == JsonValueKind.True,
+                IsLocked = box.TryGetProperty("isLocked", out var lockedValue)
+                    && lockedValue.ValueKind == JsonValueKind.True,
             });
         }
 
@@ -156,6 +166,116 @@ public partial class NwosSettingsPanel : UserControl
         if (sender is not FrameworkElement { DataContext: BoxAppearanceSettingsItem box })
         {
             return;
+        }
+
+        private async void SaveBoxPassword_Click(object sender, RoutedEventArgs e)
+        {
+            if (!TryGetPasswordInput(sender, out var box, out var passwordBox))
+            {
+                return;
+            }
+
+            var password = passwordBox.Password;
+            if (password.Length is < 8 or > 128)
+            {
+                BoxesStatusText.Text = "Das Passwort muss 8 bis 128 Zeichen lang sein.";
+                return;
+            }
+            await UpdateBoxPasswordAsync(box, password, passwordBox);
+        }
+
+        private async void RemoveBoxPassword_Click(object sender, RoutedEventArgs e)
+        {
+            if (!TryGetPasswordInput(sender, out var box, out var passwordBox))
+            {
+                return;
+            }
+
+            await UpdateBoxPasswordAsync(box, null, passwordBox);
+        }
+
+        private async Task UpdateBoxPasswordAsync(
+            BoxAppearanceSettingsItem box,
+            string? password,
+            PasswordBox passwordBox)
+        {
+            if (BoxMessageRequested is null)
+            {
+                BoxesStatusText.Text = "Cardinal ist nicht verfügbar; Änderungen wurden nicht gespeichert.";
+                return;
+            }
+
+            try
+            {
+                using var response = await BoxMessageRequested(
+                    "box.update",
+                    new { boxId = box.BoxId, password });
+                passwordBox.Clear();
+                if (response is null)
+                {
+                    BoxesStatusText.Text =
+                        $"Passwortänderung fehlgeschlagen. Eine geschützte Box muss zuerst entsperrt werden. {BoxMessageError?.Invoke()}".Trim();
+                    return;
+                }
+
+                box.HasPassword = password is not null;
+                box.IsLocked = password is not null;
+                SmartBoxesItemsControl.Items.Refresh();
+                BoxesStatusText.Text = password is null
+                    ? "Der Box-Sichtschutz wurde entfernt."
+                    : "Das Box-Passwort wurde gesetzt. Die Box ist jetzt gesperrt.";
+                BoxAppearanceChanged?.Invoke();
+            }
+            catch (Exception error)
+            {
+                passwordBox.Clear();
+                BoxesStatusText.Text = $"Passwortänderung fehlgeschlagen: {error.Message}";
+            }
+        }
+
+        private bool TryGetPasswordInput(
+            object sender,
+            out BoxAppearanceSettingsItem box,
+            out PasswordBox passwordBox)
+        {
+            box = null!;
+            passwordBox = null!;
+            if (sender is not FrameworkElement { DataContext: BoxAppearanceSettingsItem item })
+            {
+                return false;
+            }
+
+            var container = SmartBoxesItemsControl.ItemContainerGenerator.ContainerFromItem(item);
+            var input = container is null ? null : FindVisualChild<PasswordBox>(container);
+            if (input is null)
+            {
+                BoxesStatusText.Text = "Das Passwortfeld wurde nicht gefunden.";
+                return false;
+            }
+
+            box = item;
+            passwordBox = input;
+            return true;
+        }
+
+        private static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject
+        {
+            for (var index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
+            {
+                var child = VisualTreeHelper.GetChild(parent, index);
+                if (child is T match)
+                {
+                    return match;
+                }
+
+                var descendant = FindVisualChild<T>(child);
+                if (descendant is not null)
+                {
+                    return descendant;
+                }
+            }
+
+            return null;
         }
 
         var name = box.Name.Trim();

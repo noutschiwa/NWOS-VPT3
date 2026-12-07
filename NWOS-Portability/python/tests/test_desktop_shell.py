@@ -1,3 +1,4 @@
+import base64
 import json
 import logging
 import secrets
@@ -240,6 +241,110 @@ class PortableDesktopShellTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 await server.close()
 
+    async def test_box_password_hides_contents_until_correct_unlock_and_never_leaks(self) -> None:
+        logger = self._logger()
+        password = "NWOS-test-password"
+        with tempfile.TemporaryDirectory() as directory:
+            secret = secrets.token_bytes(32)
+            server = create_host(auth_secret=secret, logger=logger, state_directory=directory)
+            await server.start(port=0)
+            try:
+                created = await self._send(server, secret, "box.create", {"name": "Privat"})
+                box_id = json.loads(created.response.payload_json)["boxId"]
+                await self._send(
+                    server,
+                    secret,
+                    "box.addItem",
+                    {"boxId": box_id, "sourcePath": "private.txt", "kind": "File"},
+                )
+                protected = await self._send(
+                    server, secret, "box.update", {"boxId": box_id, "password": password}
+                )
+                self.assertNotIn(password, protected.response.payload_json)
+                self.assertTrue(json.loads(protected.response.payload_json)["isLocked"])
+
+                listed = await self._send(server, secret, "box.list")
+                locked_box = json.loads(listed.response.payload_json)[0]
+                self.assertTrue(locked_box["hasPassword"])
+                self.assertTrue(locked_box["isLocked"])
+                self.assertEqual([], locked_box["items"])
+                searched = await self._send(
+                    server, secret, "box.search", {"boxId": box_id, "query": ""}
+                )
+                self.assertEqual([], json.loads(searched.response.payload_json))
+                denied = await self._send(
+                    server,
+                    secret,
+                    "box.unlock",
+                    {"boxId": box_id, "password": "incorrect-password"},
+                )
+                self.assertEqual(ModuleMessageOutcome.MODULE_FAILURE, denied.outcome)
+
+                unlocked = await self._send(
+                    server, secret, "box.unlock", {"boxId": box_id, "password": password}
+                )
+                self.assertTrue(json.loads(unlocked.response.payload_json)["unlocked"])
+                listed = await self._send(server, secret, "box.list")
+                open_box = json.loads(listed.response.payload_json)[0]
+                self.assertFalse(open_box["isLocked"])
+                self.assertEqual(1, len(open_box["items"]))
+                self.assertNotIn(password, listed.response.payload_json)
+                await self._send(server, secret, "box.lock", {"boxId": box_id})
+                locked_again = await self._send(server, secret, "box.list")
+                self.assertEqual([], json.loads(locked_again.response.payload_json)[0]["items"])
+
+                saved = json.loads(
+                    (Path(directory) / "smartboxes.json").read_text(encoding="utf-8")
+                )[0]
+                self.assertNotIn(password, json.dumps(saved))
+                self.assertEqual(16, len(base64.b64decode(saved["PasswordSalt"])))
+                self.assertEqual(32, len(base64.b64decode(saved["PasswordHash"])))
+            finally:
+                await server.close()
+
+    async def test_box_password_lockout_is_saved_across_restart(self) -> None:
+        logger = self._logger()
+        with tempfile.TemporaryDirectory() as directory:
+            secret = secrets.token_bytes(32)
+            server = create_host(auth_secret=secret, logger=logger, state_directory=directory)
+            await server.start(port=0)
+            try:
+                created = await self._send(server, secret, "box.create", {"name": "Privat"})
+                box_id = json.loads(created.response.payload_json)["boxId"]
+                await self._send(
+                    server,
+                    secret,
+                    "box.update",
+                    {"boxId": box_id, "password": "NWOS-test-password"},
+                )
+                for _ in range(5):
+                    denied = await self._send(
+                        server,
+                        secret,
+                        "box.unlock",
+                        {"boxId": box_id, "password": "incorrect-password"},
+                    )
+                    self.assertEqual(ModuleMessageOutcome.MODULE_FAILURE, denied.outcome)
+                stored = json.loads(
+                    (Path(directory) / "smartboxes.json").read_text(encoding="utf-8")
+                )[0]
+                self.assertIsNotNone(stored["PasswordLockoutUntilUtc"])
+            finally:
+                await server.close()
+
+            reloaded = create_host(auth_secret=secret, logger=logger, state_directory=directory)
+            await reloaded.start(port=0)
+            try:
+                blocked = await self._send(
+                    reloaded,
+                    secret,
+                    "box.unlock",
+                    {"boxId": box_id, "password": "NWOS-test-password"},
+                )
+                self.assertEqual(ModuleMessageOutcome.MODULE_FAILURE, blocked.outcome)
+            finally:
+                await reloaded.close()
+
     async def test_global_search_requires_explicit_index_rebuild(self) -> None:
         logger = self._logger()
         with tempfile.TemporaryDirectory() as directory:
@@ -365,6 +470,8 @@ class PortableDesktopShellTests(unittest.IsolatedAsyncioTestCase):
                             "isCollapsed": False,
                             "tintColor": None,
                             "iconSize": 48,
+                            "hasPassword": False,
+                            "isLocked": False,
                             "items": [
                                 {
                                     "itemId": "item-1",
@@ -415,6 +522,8 @@ class PortableDesktopShellTests(unittest.IsolatedAsyncioTestCase):
                         "isCollapsed": False,
                         "tintColor": None,
                         "iconSize": 48,
+                        "hasPassword": False,
+                        "isLocked": False,
                         "items": [],
                     },
                     json.loads(boxes.response.payload_json)[0],

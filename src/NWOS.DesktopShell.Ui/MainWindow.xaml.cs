@@ -1434,6 +1434,10 @@ namespace NWOS.DesktopShell.Ui
                             && mode == 1
                                 ? "static"
                                 : "hover";
+                        var hasPassword = box.TryGetProperty("hasPassword", out var passwordValue)
+                            && passwordValue.ValueKind == JsonValueKind.True;
+                        var isLocked = box.TryGetProperty("isLocked", out var lockedValue)
+                            && lockedValue.ValueKind == JsonValueKind.True;
                         var vm = new BoxViewModel(
                             box.GetProperty("boxId").GetString()!,
                             box.GetProperty("name").GetString()!,
@@ -1441,12 +1445,18 @@ namespace NWOS.DesktopShell.Ui
                             isCollapsed,
                             tintColor,
                             iconSize,
-                            displayMode);
+                            displayMode,
+                            hasPassword,
+                            isLocked);
                         foreach (var item in box.GetProperty("items").EnumerateArray())
                             vm.Items.Add(new BoxItemViewModel(item.GetProperty("sourcePath").GetString()!));
                         _boxes.Add(vm);
 
-                        var window = new SmartBoxWindow(vm, SaveBoxCollapsedStateAsync);
+                        var window = new SmartBoxWindow(
+                            vm,
+                            SaveBoxCollapsedStateAsync,
+                            UnlockBoxAsync,
+                            LockBoxAsync);
                         var workArea = SystemParameters.WorkArea;
                         var column = boxIndex / 3;
                         var row = boxIndex % 3;
@@ -1465,6 +1475,56 @@ namespace NWOS.DesktopShell.Ui
                         DesktopShellId,
                         "box.update",
                         new { boxId, isCollapsed },
+                        PermissionScope.FileSystemWrite);
+                    return response is not null;
+                }
+
+                private async Task<IReadOnlyList<string>?> UnlockBoxAsync(string boxId, string password)
+                {
+                    using var unlocked = await _cardinal.CallAsync(
+                        DesktopShellId,
+                        "box.unlock",
+                        new { boxId, password },
+                        PermissionScope.FileSystemWrite);
+                    if (unlocked is null)
+                    {
+                        return null;
+                    }
+
+                    using var boxes = await _cardinal.CallAsync(
+                        DesktopShellId,
+                        "box.list",
+                        new { },
+                        PermissionScope.FileSystemRead);
+                    if (boxes is null)
+                    {
+                        await LockBoxAsync(boxId);
+                        return null;
+                    }
+
+                    foreach (var box in boxes.RootElement.EnumerateArray())
+                    {
+                        if (box.GetProperty("boxId").GetString() != boxId)
+                        {
+                            continue;
+                        }
+
+                        return box.GetProperty("items")
+                            .EnumerateArray()
+                            .Select(item => item.GetProperty("sourcePath").GetString() ?? string.Empty)
+                            .ToArray();
+                    }
+
+                    await LockBoxAsync(boxId);
+                    return null;
+                }
+
+                private async Task<bool> LockBoxAsync(string boxId)
+                {
+                    using var response = await _cardinal.CallAsync(
+                        DesktopShellId,
+                        "box.lock",
+                        new { boxId },
                         PermissionScope.FileSystemWrite);
                     return response is not null;
                 }
